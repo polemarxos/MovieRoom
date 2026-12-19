@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- Fixed: when friends were connected through both routers over UDP (for example a phone on mobile data), chat, play/pause and syncing could lag by several seconds while the movie was streaming (a 7-second ping). The movie data now waits its turn, so messages go first and the ping stays near the real delay of the line.
+
 ## 1.3.1
 
 - Fixed: adding or editing a server saved only its name and left the address empty.

@@ -216,6 +216,12 @@ Namespace MovieRoom
             End Using
         End Function
 
+        ''' <summary>False while the UDP link still has more than a few packets of earlier data waiting to go out.</summary>
+        Private Function LinkHasRoom() As Boolean
+            Dim u As UdpLinkStream = TryCast(_stream, UdpLinkStream)
+            Return u Is Nothing OrElse u.HasRoomForBulk
+        End Function
+
         Private Async Function WriteLoopAsync() As Task
             Try
                 Dim ct As CancellationToken = _cts.Token
@@ -223,6 +229,13 @@ Namespace MovieRoom
                     Dim item As (Byte, Byte()) = Nothing
                     If _control.Reader.TryRead(item) Then
                         Interlocked.Decrement(_controlBacklog)
+                    ElseIf _bulk.Reader.TryPeek(item) AndAlso Not LinkHasRoom() Then
+                        ' The UDP link keeps its own send queue: stream data waits here instead of piling up there,
+                        ' so chat, sync and voice never sit behind seconds of movie data.
+                        Await _stream.FlushAsync(ct)
+                        Dim a As Task(Of Boolean) = _control.Reader.WaitToReadAsync(ct).AsTask()
+                        Await Task.WhenAny(a, Task.Delay(5, ct))
+                        Continue While
                     ElseIf _bulk.Reader.TryRead(item) Then
                     Else
                         Await _stream.FlushAsync(ct)

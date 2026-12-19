@@ -63,6 +63,7 @@ When you host a room for the first time, Windows asks whether MovieRoom may use 
 - Mobile internet and some providers (CGNAT) are the strictest; IPv6 often still works there.
 - Details of every attempt are in `%APPDATA%\MovieRoom\log.txt` (Settings > Open log folder).
 - Joining from the same network (LAN) always works.
+- Phones with MovieRoom for Android can join PC rooms (and host their own) even on mobile data: the UDP path through both routers works there. Chat and syncing stay quick while the movie streams, because movie data always waits behind messages.
 - If the signalling service (ntfy.sh, used only to swap addresses at the start, encrypted) can't be reached, use the invite link instead of the code.
 
 ## Your own signalling server (optional)

@@ -19,6 +19,9 @@ Namespace MovieRoom
     Public Module UdpLink
 
         Private Const Magic As String = "MRP1"
+        Public Const SendQueueSegments As Integer = 2048
+        ''' <summary>Stream data waits while more than this many packets are queued but not yet sent (keeps the delay for chat and sync short).</summary>
+        Public Const BulkQueueLimit As Integer = 32
 
         Public Function PunchPacket(joinId As String, role As Char) As Byte()
             Return Encoding.ASCII.GetBytes(Magic & "|" & joinId & "|" & role)
@@ -104,7 +107,7 @@ Namespace MovieRoom
                 .SendWindow = 512, .ReceiveWindow = 512, .RemoteReceiveWindow = 512,
                 .UpdateInterval = 10, .NoDelay = True, .FastResend = 2,
                 .StreamMode = True,
-                .SendQueueSize = 2048,
+                .SendQueueSize = SendQueueSegments,
                 .KeepAliveOptions = New KcpKeepAliveOptions(3000, 30000)}
             Dim transport As IKcpTransport(Of KcpConversation) = KcpSocketTransport.CreateConversation(udp.Client, remote, ConversationId(joinId), opt)
             transport.Start()
@@ -128,6 +131,15 @@ Namespace MovieRoom
             _udp = udp
             RemoteEndPoint = remote
         End Sub
+
+        ''' <summary>True when few enough packets wait in the send queue for more stream data to be added.</summary>
+        Public ReadOnly Property HasRoomForBulk As Boolean
+            Get
+                Dim bytes As Integer, segments As Integer
+                If Not _conv.TryGetSendQueueAvailableSpace(bytes, segments) Then Return True
+                Return UdpLink.SendQueueSegments - segments <= UdpLink.BulkQueueLimit
+            End Get
+        End Property
 
         Public Overrides ReadOnly Property CanRead As Boolean = True
         Public Overrides ReadOnly Property CanSeek As Boolean = False
