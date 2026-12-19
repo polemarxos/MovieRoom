@@ -18,6 +18,14 @@ Watch movies together with friends, each on their own Windows PC, in perfect syn
 - **Host tools.** Only-the-host-controls mode, a ready check that starts the movie when everyone is ready, auto-pause while someone is still loading, a room password, and a playlist.
 - **Private.** Every connection is encrypted (ECDH + AES-256-GCM) and must prove it knows the room code and password.
 
+## Screenshots
+
+![The room: video, controls and the playlist](docs/screenshots/1-room.png)
+![Chat, reactions and messages over the movie](docs/screenshots/2-chat.png)
+![Joining: the rooms list](docs/screenshots/3-join.png)
+![Hosting a room](docs/screenshots/4-host.png)
+![Each viewer's own subtitle style](docs/screenshots/5-subtitles.png)
+
 ## Download
 
 Get `MovieRoom-win-x64.zip` from the [Releases](https://github.com/polemarxos/MovieRoom/releases) page, unzip it to a folder you can write to (for example Documents) and run `MovieRoom.exe`. No .NET installation is needed. MovieRoom updates itself.
