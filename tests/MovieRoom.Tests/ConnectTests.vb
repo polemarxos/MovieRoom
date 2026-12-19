@@ -18,7 +18,9 @@ Public Class ConnectTests
 
     <Fact>
     Public Async Function QuicCarriesTheRoomConnection() As Task
-        If Not QuicLink.Supported Then Return           ' QUIC needs Windows 11 / Server 2022 or libmsquic (CI runs it on Windows)
+        ' QUIC needs Windows 11 / Server 2022 (or libmsquic on Linux). On Windows it must work: the CI runs this there.
+        If OperatingSystem.IsWindows() Then Assert.True(QuicLink.Supported, "QUIC is not available on this Windows")
+        If Not QuicLink.Supported Then Return
         Dim hostPort As Integer = FreeUdpPort(), guestPort As Integer = FreeUdpPort()
         Dim key As Byte() = RoomCode.RoomKey("K7PQ-2XMD", "pw")
         Dim accept As Task(Of Stream) = QuicLink.AcceptOneAsync(hostPort, CancellationToken.None)
