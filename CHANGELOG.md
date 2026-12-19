@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed: adding or editing a server saved only its name and left the address empty.
+- The "Downloading the update..." text is now easy to read (it was drawn faded).
+
 ## 1.3.0
 
 - Signalling servers list: in Settings, choose the server from a list, and with **Servers** add, edit, remove and test servers (for example your own ntfy server next to ntfy.sh).

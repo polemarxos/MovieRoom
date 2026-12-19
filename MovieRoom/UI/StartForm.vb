@@ -149,21 +149,32 @@ Namespace MovieRoom
             End Using
         End Sub
 
+        Private _downloading As Boolean
+
         Private Async Sub ShowUpdate()
-            If _latest Is Nothing Then Return
+            If _latest Is Nothing OrElse _downloading Then Return
             Dim notes As String = Updater.SimpleNotes(_latest.Notes)
             Dim msg As String = "MovieRoom " & _latest.Version.ToString(3) & " is available (you have " & Updater.CurrentVersion().ToString(3) & ")." &
                                 If(notes <> "", Environment.NewLine & Environment.NewLine & notes, "") & Environment.NewLine & Environment.NewLine & "Install it now? MovieRoom restarts by itself."
             If MessageBox.Show(Me, msg, "Update MovieRoom", MessageBoxButtons.YesNo, MessageBoxIcon.Information) <> DialogResult.Yes Then Return
+            ' a disabled LinkLabel is drawn faded and hard to read, so keep it enabled and just ignore clicks
+            _downloading = True
+            _update.LinkColor = Theme.Text
+            _update.ActiveLinkColor = Theme.Text
+            _update.LinkBehavior = LinkBehavior.NeverUnderline
+            _update.Cursor = Cursors.Default
             _update.Text = "Downloading the update..."
-            _update.Enabled = False
             Try
                 Dim exe As String = Await Updater.PrepareAsync(_latest, Sub(p) SafeBeginInvoke(Me, Sub() _update.Text = "Downloading the update... " & p & "%"))
                 Updater.LaunchSwap(exe)
                 Application.Exit()
             Catch ex As Exception
                 Log.Write("Update failed", ex)
-                _update.Enabled = True
+                _downloading = False
+                _update.LinkColor = Theme.Amber
+                _update.ActiveLinkColor = Theme.Amber
+                _update.LinkBehavior = LinkBehavior.SystemDefault
+                _update.Cursor = Cursors.Hand
                 _update.Text = "Update failed (click to try again)"
                 MessageBox.Show(Me, "The update failed: " & ex.Message, "MovieRoom", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             End Try

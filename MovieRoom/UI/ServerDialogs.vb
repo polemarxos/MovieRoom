@@ -249,13 +249,15 @@ Namespace MovieRoom
         Public Property ServerName As String = ""
         Public Property Url As String = ""
 
-        Public Sub New(title As String, name As String, url As String)
+        ' (parameter names differ from the Url/ServerName properties: VB names are not case-sensitive, so a parameter
+        '  called "url" would hide the Url property inside this constructor and its lambdas)
+        Public Sub New(title As String, startName As String, startUrl As String)
             MyBase.New(title, 520, 330)
             Place(Theme.MakeLabel("Name", True), 0, 2)
-            Theme.StyleInput(_nameBox) : _nameBox.Text = name
+            Theme.StyleInput(_nameBox) : _nameBox.Text = startName
             Place(_nameBox, 0, 24, ContentWidth)
             Place(Theme.MakeLabel("Address (an ntfy server)", True), 0, 68)
-            Theme.StyleInput(_urlBox) : _urlBox.Text = url
+            Theme.StyleInput(_urlBox) : _urlBox.Text = startUrl
             Place(_urlBox, 0, 90, ContentWidth - 104)
             Dim test As New FlatButton() With {.Text = "Test", .Glyph = Theme.IcoLink, .Kind = ButtonStyle.Neutral, .Size = New Size(94, 30)}
             Place(test, ContentWidth - 94, 89)
@@ -286,8 +288,8 @@ Namespace MovieRoom
                                          _urlBox.Focus()
                                          Return
                                      End If
-                                     Url = u
-                                     ServerName = If(_nameBox.Text.Trim() <> "", _nameBox.Text.Trim(), New Uri(u).Host)
+                                     Me.Url = u
+                                     Me.ServerName = If(_nameBox.Text.Trim() <> "", _nameBox.Text.Trim(), New Uri(u).Host)
                                      DialogResult = DialogResult.OK
                                  End Sub
         End Sub
