@@ -62,6 +62,38 @@ When you host a room for the first time, Windows asks whether MovieRoom may use 
 - Joining from the same network (LAN) always works.
 - If the signalling service (ntfy.sh, used only to swap addresses at the start, encrypted) can't be reached, use the invite link instead of the code.
 
+## Your own signalling server (optional)
+
+MovieRoom uses the free public service [ntfy.sh](https://ntfy.sh) only for the first moment of joining: the host posts its addresses there (encrypted with the room code) and the guest reads them. The movie, chat and voice never go through it. If you prefer not to depend on ntfy.sh, you can run your own ntfy on any Ubuntu/Debian server (for example a free Oracle Cloud server) with one command.
+
+**1. Install** - on the server, run:
+
+```
+curl -fsSL https://raw.githubusercontent.com/polemarxos/MovieRoom/main/server/install-ntfy.sh | sudo bash
+```
+
+To use another port than 8085:
+
+```
+curl -fsSL https://raw.githubusercontent.com/polemarxos/MovieRoom/main/server/install-ntfy.sh | sudo bash -s -- 9000
+```
+
+The script installs ntfy from its official package source (Intel/AMD and ARM), writes short-lived settings with limits against abuse, starts it on every boot, opens the port in the server's firewall, checks that it works, and at the end prints the address to use. It is safe to run again.
+
+**2. Open the port in your cloud provider** - on Oracle Cloud: *Networking > Virtual cloud networks > your VCN > Security Lists > Default Security List > Add Ingress Rules*, with Source CIDR `0.0.0.0/0`, IP Protocol `TCP`, Destination Port Range `8085`. Other providers have a similar firewall page.
+
+**3. Check** - open `http://YOUR-SERVER-IP:8085` in a browser; the ntfy page should appear.
+
+**4. Use it** - in MovieRoom open *Settings > Signalling service* and enter `http://YOUR-SERVER-IP:8085`. Everyone in the room must use the same server.
+
+Plain `http` is fine here: everything MovieRoom posts is encrypted with the room code. Your server's address is only saved in each PC's settings (`%APPDATA%\MovieRoom`), never in this repository.
+
+**Remove it** later with:
+
+```
+curl -fsSL https://raw.githubusercontent.com/polemarxos/MovieRoom/main/server/install-ntfy.sh | sudo bash -s -- --uninstall
+```
+
 ## Building
 
 ```
