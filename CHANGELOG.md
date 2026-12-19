@@ -3,6 +3,7 @@
 ## 1.3.1
 
 - Fixed: adding or editing a server saved only its name and left the address empty.
+- Servers list: **Export** saves your servers to a file and **Import** adds servers from such a file (only the servers, no other settings), handy to give your friends your server.
 - The "Downloading the update..." text is now easy to read (it was drawn faded).
 
 ## 1.3.0

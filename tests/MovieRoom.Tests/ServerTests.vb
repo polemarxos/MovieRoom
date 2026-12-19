@@ -68,3 +68,41 @@ Public Class ServerListTests
         Assert.NotNull(err)
     End Function
 End Class
+
+Public Class ServerExportTests
+    <Fact>
+    Public Sub ExportThenImportGivesTheSameServers()
+        Dim list As New System.Collections.Generic.List(Of SignalServerEntry) From {
+            New SignalServerEntry With {.Name = "ntfy.sh (public)", .Url = "https://ntfy.sh"},
+            New SignalServerEntry With {.Name = "Mine", .Url = "http://10.0.0.5:8085/"}}
+        Dim json As String = AppSettings.ExportServers(list)
+        Assert.DoesNotContain("Port", json)
+        Dim back = AppSettings.ParseServers(json)
+        Assert.Equal(2, back.Count)
+        Assert.Equal("Mine", back(1).Name)
+        Assert.Equal("http://10.0.0.5:8085", back(1).Url)
+    End Sub
+
+    <Fact>
+    Public Sub ImportSkipsBadAndDuplicateEntries()
+        Dim back = AppSettings.ParseServers("{""servers"":[{""name"":""A"",""url"":""http://1.2.3.4:8085""},{""url"":""ftp://x""},{""name"":""B"",""url"":""1.2.3.4:8085/""},5,{""url"":""ntfy.sh""}]}")
+        Assert.Equal(2, back.Count)
+        Assert.Equal("ntfy.sh", back(1).Name)
+    End Sub
+
+    <Fact>
+    Public Sub ImportRejectsOtherFiles()
+        Assert.ThrowsAny(Of Exception)(Sub() AppSettings.ParseServers("{""name"":""x""}"))
+        Assert.ThrowsAny(Of Exception)(Sub() AppSettings.ParseServers("not json"))
+    End Sub
+
+    <Fact>
+    Public Sub MergeAddsNewAndRenamesKnown()
+        Dim list As New System.Collections.Generic.List(Of SignalServerEntry) From {New SignalServerEntry With {.Name = "old", .Url = "https://ntfy.sh"}}
+        Dim added = AppSettings.MergeServers(list, {New SignalServerEntry With {.Name = "ntfy", .Url = "https://ntfy.sh"},
+                                                   New SignalServerEntry With {.Name = "Mine", .Url = "http://10.0.0.5:8085"}})
+        Assert.Equal(1, added)
+        Assert.Equal(2, list.Count)
+        Assert.Equal("ntfy", list(0).Name)
+    End Sub
+End Class

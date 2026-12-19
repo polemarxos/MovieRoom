@@ -1,6 +1,7 @@
 Option Strict On
 Imports System.IO
 Imports System.Text.Json
+Imports System.Collections.Generic
 
 Namespace MovieRoom
 
@@ -91,6 +92,56 @@ Namespace MovieRoom
             Dim fresh As New AppSettings()
             fresh.EnsureServers()
             Return fresh
+        End Function
+
+        ''' <summary>The servers as a small JSON file to share or back up (no other settings).</summary>
+        Public Shared Function ExportServers(servers As IEnumerable(Of SignalServerEntry)) As String
+            Dim arr As New System.Text.Json.Nodes.JsonArray()
+            For Each s As SignalServerEntry In servers
+                Dim u As String = Signaling.NormalizeServer(s.Url)
+                If u Is Nothing Then Continue For
+                arr.Add(New System.Text.Json.Nodes.JsonObject From {{"name", s.Name}, {"url", u}})
+            Next
+            Dim root As New System.Text.Json.Nodes.JsonObject From {{"movieroom", "servers"}, {"version", 1}, {"servers", arr}}
+            Return root.ToJsonString(New JsonSerializerOptions With {.WriteIndented = True})
+        End Function
+
+        ''' <summary>Reads servers from an exported file; bad entries are skipped. Throws if the file isn't a server list.</summary>
+        Public Shared Function ParseServers(json As String) As List(Of SignalServerEntry)
+            Dim root As System.Text.Json.Nodes.JsonObject = TryCast(System.Text.Json.Nodes.JsonNode.Parse(json), System.Text.Json.Nodes.JsonObject)
+            Dim arr As System.Text.Json.Nodes.JsonArray = If(root Is Nothing, Nothing, TryCast(root("servers"), System.Text.Json.Nodes.JsonArray))
+            If arr Is Nothing Then Throw New InvalidDataException("This is not a MovieRoom servers file.")
+            Dim result As New List(Of SignalServerEntry)
+            For Each n As System.Text.Json.Nodes.JsonNode In arr
+                Dim o As System.Text.Json.Nodes.JsonObject = TryCast(n, System.Text.Json.Nodes.JsonObject)
+                If o Is Nothing Then Continue For
+                Dim u As String = Nothing, name As String = ""
+                Try
+                    u = Signaling.NormalizeServer(o("url")?.GetValue(Of String)())
+                    name = If(o("name")?.GetValue(Of String)(), "").Trim()
+                Catch
+                End Try
+                If u Is Nothing OrElse result.Exists(Function(x) Signaling.SameServer(x.Url, u)) Then Continue For
+                If name = "" Then name = New Uri(u).Host
+                If name.Length > 40 Then name = name.Substring(0, 40)
+                result.Add(New SignalServerEntry With {.Name = name, .Url = u})
+            Next
+            Return result
+        End Function
+
+        ''' <summary>Adds imported servers to a list: new addresses are added, known ones get the imported name. Returns how many were new.</summary>
+        Public Shared Function MergeServers(target As List(Of SignalServerEntry), imported As IEnumerable(Of SignalServerEntry)) As Integer
+            Dim added As Integer = 0
+            For Each s As SignalServerEntry In imported
+                Dim known As SignalServerEntry = target.Find(Function(x) Signaling.SameServer(x.Url, s.Url))
+                If known IsNot Nothing Then
+                    known.Name = s.Name
+                Else
+                    target.Add(s.Copy())
+                    added += 1
+                End If
+            Next
+            Return added
         End Function
 
         ''' <summary>Keeps the server list usable: valid addresses, never empty, and the server in use is in it.</summary>

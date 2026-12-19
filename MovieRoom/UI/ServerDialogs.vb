@@ -176,6 +176,12 @@ Namespace MovieRoom
 
             Dim ok As FlatButton = AddButton("Done", ButtonStyle.Primary)
             Dim cancel As FlatButton = AddButton("Cancel", ButtonStyle.Neutral)
+            Dim export As FlatButton = AddButton("Export", ButtonStyle.Neutral, 104)
+            Dim import As FlatButton = AddButton("Import", ButtonStyle.Neutral, 104)
+            export.Glyph = Theme.IcoUp
+            import.Glyph = Theme.IcoDown
+            AddHandler export.Click, Sub(sender, e) ExportList()
+            AddHandler import.Click, Sub(sender, e) ImportList()
             AddHandler ok.Click, Sub(sender, e) DialogResult = DialogResult.OK
             AddHandler cancel.Click, Sub(sender, e) DialogResult = DialogResult.Cancel
             RefreshList(_servers.Find(Function(x) Signaling.SameServer(x.Url, chosen)))
@@ -184,6 +190,40 @@ Namespace MovieRoom
         Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
             _testCts?.Cancel()
             MyBase.OnFormClosed(e)
+        End Sub
+
+        Private Sub ExportList()
+            Using d As New SaveFileDialog() With {.Title = "Export servers", .Filter = "MovieRoom servers (*.json)|*.json", .FileName = "MovieRoom servers.json",
+                                                  .InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)}
+                If d.ShowDialog(Me) <> DialogResult.OK Then Return
+                Try
+                    IO.File.WriteAllText(d.FileName, AppSettings.ExportServers(_servers))
+                    SetStatus("Exported " & _servers.Count & " server(s) to " & IO.Path.GetFileName(d.FileName) & ".", Theme.Green)
+                Catch ex As Exception
+                    SetStatus("Could not export: " & ex.Message, Theme.Red)
+                End Try
+            End Using
+        End Sub
+
+        Private Sub ImportList()
+            Using d As New OpenFileDialog() With {.Title = "Import servers", .Filter = "MovieRoom servers (*.json)|*.json|All files|*.*",
+                                                  .InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)}
+                If d.ShowDialog(Me) <> DialogResult.OK Then Return
+                Try
+                    Dim info As New IO.FileInfo(d.FileName)
+                    If info.Length > 256 * 1024 Then Throw New IO.InvalidDataException("The file is too big to be a servers file.")
+                    Dim imported As List(Of SignalServerEntry) = AppSettings.ParseServers(IO.File.ReadAllText(d.FileName))
+                    If imported.Count = 0 Then
+                        SetStatus("No servers found in that file.", Theme.Amber)
+                        Return
+                    End If
+                    Dim added As Integer = AppSettings.MergeServers(_servers, imported)
+                    RefreshList(_servers.Find(Function(x) Signaling.SameServer(x.Url, imported(0).Url)))
+                    SetStatus("Imported: " & added & " new, " & (imported.Count - added) & " already in the list. Press Use this to choose one.", Theme.Green)
+                Catch ex As Exception
+                    SetStatus("Could not import: " & ex.Message, Theme.Red)
+                End Try
+            End Using
         End Sub
 
         Private Function Selected() As SignalServerEntry
