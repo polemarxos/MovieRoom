@@ -18,7 +18,9 @@ Namespace MovieRoom
         Private ReadOnly _chatOnVideo As New DarkCheck() With {.Text = "Show chat messages on the video"}
         Private ReadOnly _updates As New DarkCheck() With {.Text = "Check for MovieRoom updates at start"}
         Private ReadOnly _port As New TextBox()
-        Private ReadOnly _signal As New TextBox()
+        Private ReadOnly _server As New ComboBox() With {.DropDownStyle = ComboBoxStyle.DropDownList}
+        Private _servers As List(Of SignalServerEntry)
+        Private _chosen As String
 
         Public Shared ReadOnly PttKeys As String() = {"V", "B", "T", "CapsLock", "F1", "F2", "F3", "F4", "XButton1", "XButton2"}
 
@@ -56,9 +58,26 @@ Namespace MovieRoom
             Place(Theme.MakeLabel("Hosting port", True), 0, y)
             Theme.StyleInput(_port) : _port.Text = s.Port.ToString(CultureInfo.InvariantCulture)
             Place(_port, 0, y + 22, 120)
-            Place(Theme.MakeLabel("Signalling service (to swap addresses)", True), 150, y)
-            Theme.StyleInput(_signal) : _signal.Text = s.SignalServer
-            Place(_signal, 150, y + 22, ContentWidth - 150)
+            Place(Theme.MakeLabel("Signalling server (to swap addresses)", True), 150, y)
+            StyleCombo(_server)
+            s.EnsureServers()
+            _servers = s.SignalServers.ConvertAll(Function(x) x.Copy())
+            _chosen = s.SignalServer
+            FillServers()
+            Place(_server, 150, y + 22, ContentWidth - 150 - 116)
+            Dim manage As New FlatButton() With {.Text = "Servers", .Glyph = Theme.IcoList, .Kind = ButtonStyle.Neutral, .Size = New Size(108, 30)}
+            Place(manage, ContentWidth - 108, y + 21)
+            AddHandler _server.SelectedIndexChanged, Sub(sender, e)
+                                                         If _server.SelectedIndex >= 0 AndAlso _server.SelectedIndex < _servers.Count Then _chosen = _servers(_server.SelectedIndex).Url
+                                                     End Sub
+            AddHandler manage.Click, Sub(sender, e)
+                                         Using d As New ServersDialog(_servers, _chosen)
+                                             If d.ShowDialog(Me) <> DialogResult.OK Then Return
+                                             _servers = d.Servers
+                                             _chosen = d.Chosen
+                                             FillServers()
+                                         End Using
+                                     End Sub
             y += 70
 
             Dim tools As New FlatButton() With {.Text = "Update mpv player", .Glyph = Theme.IcoDown, .Kind = ButtonStyle.Neutral, .Size = New Size(190, 34)}
@@ -91,21 +110,28 @@ Namespace MovieRoom
                                          MessageBox.Show(Me, "The port must be a number between 1024 and 65000.", "MovieRoom", MessageBoxButtons.OK, MessageBoxIcon.Information)
                                          Return
                                      End If
-                                     Dim sig As String = _signal.Text.Trim()
-                                     If Not sig.StartsWith("https://", StringComparison.OrdinalIgnoreCase) Then
-                                         MessageBox.Show(Me, "The signalling service must be an https:// address (an ntfy server).", "MovieRoom", MessageBoxButtons.OK, MessageBoxIcon.Information)
-                                         Return
-                                     End If
                                      s.Name = Room.CleanName(_name.Text)
                                      s.PushToTalkKey = PttKeys(Math.Max(0, _ptt.SelectedIndex))
                                      s.MicDevice = Math.Max(0, _mic.SelectedIndex)
                                      s.ShowChatOnVideo = _chatOnVideo.Checked
                                      s.CheckUpdates = _updates.Checked
                                      s.Port = port
-                                     s.SignalServer = sig
+                                     s.SignalServers = _servers
+                                     s.SignalServer = _chosen
+                                     s.EnsureServers()
                                      s.Save()
                                      DialogResult = DialogResult.OK
                                  End Sub
+        End Sub
+
+        Private Sub FillServers()
+            _server.Items.Clear()
+            Dim pick As Integer = 0
+            For i As Integer = 0 To _servers.Count - 1
+                _server.Items.Add(_servers(i).Name & "  -  " & _servers(i).Url)
+                If Signaling.SameServer(_servers(i).Url, _chosen) Then pick = i
+            Next
+            If _server.Items.Count > 0 Then _server.SelectedIndex = pick
         End Sub
 
         Public Shared Sub StyleCombo(c As ComboBox)

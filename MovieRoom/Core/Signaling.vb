@@ -27,10 +27,59 @@ Namespace MovieRoom
         Public Event MessageReceived(msg As JsonObject)
 
         Public Sub New(server As String, code As String)
-            _server = If(String.IsNullOrWhiteSpace(server), "https://ntfy.sh", server.Trim().TrimEnd("/"c))
+            _server = If(NormalizeServer(server), "https://ntfy.sh")
             _topic = RoomCode.Topic(code)
             _key = RoomCode.SignalKey(code)
         End Sub
+
+        ''' <summary>
+        ''' Cleans a server address the user typed ("http://1.2.3.4:8085/", "ntfy.sh", ...). An address without http(s)://
+        ''' gets http:// when it is an IP address and https:// otherwise. Nothing if it isn't a usable address.
+        ''' </summary>
+        Public Shared Function NormalizeServer(url As String) As String
+            If String.IsNullOrWhiteSpace(url) Then Return Nothing
+            Dim t As String = url.Trim()
+            If Not t.Contains("://") Then
+                Dim hostPart As String = t.Split("/"c)(0)
+                Dim hostOnly As String = If(hostPart.StartsWith("["), hostPart, hostPart.Split(":"c)(0))
+                Dim ip As System.Net.IPAddress = Nothing
+                t = If(System.Net.IPAddress.TryParse(hostOnly.Trim("["c, "]"c), ip) OrElse hostOnly.Equals("localhost", StringComparison.OrdinalIgnoreCase), "http://", "https://") & t
+            End If
+            Dim u As Uri = Nothing
+            If Not Uri.TryCreate(t, UriKind.Absolute, u) Then Return Nothing
+            If u.Scheme <> Uri.UriSchemeHttp AndAlso u.Scheme <> Uri.UriSchemeHttps Then Return Nothing
+            If u.Host = "" OrElse u.Query <> "" OrElse u.Fragment <> "" OrElse u.UserInfo <> "" Then Return Nothing
+            Return u.GetLeftPart(UriPartial.Path).TrimEnd("/"c)
+        End Function
+
+        Public Shared Function SameServer(a As String, b As String) As Boolean
+            Dim x As String = NormalizeServer(a)
+            Return x IsNot Nothing AndAlso String.Equals(x, NormalizeServer(b), StringComparison.OrdinalIgnoreCase)
+        End Function
+
+        ''' <summary>Checks that an ntfy server answers. Nothing when it works, otherwise a short reason.</summary>
+        Public Shared Async Function TestServerAsync(url As String, ct As CancellationToken) As Task(Of String)
+            Dim server As String = NormalizeServer(url)
+            If server Is Nothing Then Return "This is not a valid address."
+            Try
+                Using cts As CancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(ct)
+                    cts.CancelAfter(TimeSpan.FromSeconds(8))
+                    Using resp As HttpResponseMessage = Await Http.GetAsync(server & "/v1/health", cts.Token)
+                        Dim body As String = Await resp.Content.ReadAsStringAsync(cts.Token)
+                        If resp.IsSuccessStatusCode AndAlso body.Contains("""healthy"":true") Then Return Nothing
+                        If resp.IsSuccessStatusCode Then Return "It answered, but it doesn't look like an ntfy server."
+                        Return "It answered with error " & CInt(resp.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture) & "; is it an ntfy server?"
+                    End Using
+                End Using
+            Catch ex As OperationCanceledException When Not ct.IsCancellationRequested
+                Return "No answer (timed out). Check the address, that the server is on and that the port is open."
+            Catch ex As HttpRequestException
+                If ex.InnerException IsNot Nothing AndAlso ex.InnerException.GetType().Name.Contains("Authentication") Then
+                    Return "Secure connection failed; if the server has no certificate, use http:// instead of https://."
+                End If
+                Return "Could not connect: " & ex.Message
+            End Try
+        End Function
 
         Public Shared Function NowSeconds() As Long
             Return DateTimeOffset.UtcNow.ToUnixTimeSeconds()

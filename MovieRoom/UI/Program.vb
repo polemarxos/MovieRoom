@@ -134,6 +134,10 @@ Namespace MovieRoom
             Using f As New SettingsDialog()
                 Save(f, folder, "05-settings")
             End Using
+            Using f As New ServersDialog({New SignalServerEntry With {.Name = AppSettings.DefaultServerName, .Url = AppSettings.DefaultServer},
+                                          New SignalServerEntry With {.Name = "My Oracle server", .Url = "http://203.0.113.10:8085"}}, "http://203.0.113.10:8085")
+                Save(f, folder, "13-servers")
+            End Using
             Using f As New SubtitleStyleDialog(New SubtitleStyle())
                 Save(f, folder, "06-subtitle-style")
             End Using

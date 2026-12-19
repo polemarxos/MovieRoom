@@ -22,11 +22,26 @@ Namespace MovieRoom
         Public Property CodePage As Integer = 0
     End Class
 
+    ''' <summary>One signalling (ntfy) server in the user's list.</summary>
+    Public Class SignalServerEntry
+        Public Property Name As String = ""
+        Public Property Url As String = ""
+
+        Public Function Copy() As SignalServerEntry
+            Return New SignalServerEntry With {.Name = Name, .Url = Url}
+        End Function
+    End Class
+
     Public Class AppSettings
+        Public Const DefaultServer As String = "https://ntfy.sh"
+        Public Const DefaultServerName As String = "ntfy.sh (public)"
+
         Public Property Name As String = ""
         Public Property Volume As Integer = 80
         Public Property Port As Integer = 47800
+        ''' <summary>The server in use (one of SignalServers).</summary>
         Public Property SignalServer As String = "https://ntfy.sh"
+        Public Property SignalServers As New System.Collections.Generic.List(Of SignalServerEntry)
         Public Property PushToTalkKey As String = "V"
         Public Property MicDevice As Integer = 0
         Public Property ShowChatOnVideo As Boolean = True
@@ -66,15 +81,36 @@ Namespace MovieRoom
                         If s.RecentCodes Is Nothing Then s.RecentCodes = New System.Collections.Generic.List(Of String)
                         s.Volume = Math.Max(0, Math.Min(100, s.Volume))
                         If s.Port < 1024 OrElse s.Port > 65000 Then s.Port = 47800
-                        If String.IsNullOrWhiteSpace(s.SignalServer) Then s.SignalServer = "https://ntfy.sh"
+                        s.EnsureServers()
                         Return s
                     End If
                 End If
             Catch ex As Exception
                 Log.Write("Settings could not be read, using defaults", ex)
             End Try
-            Return New AppSettings()
+            Dim fresh As New AppSettings()
+            fresh.EnsureServers()
+            Return fresh
         End Function
+
+        ''' <summary>Keeps the server list usable: valid addresses, never empty, and the server in use is in it.</summary>
+        Public Sub EnsureServers()
+            If SignalServers Is Nothing Then SignalServers = New System.Collections.Generic.List(Of SignalServerEntry)
+            SignalServers.RemoveAll(Function(x) x Is Nothing OrElse Signaling.NormalizeServer(x.Url) Is Nothing)
+            For Each x As SignalServerEntry In SignalServers
+                x.Url = Signaling.NormalizeServer(x.Url)
+                If String.IsNullOrWhiteSpace(x.Name) Then x.Name = New Uri(x.Url).Host
+            Next
+            If SignalServers.Count = 0 Then SignalServers.Add(New SignalServerEntry With {.Name = DefaultServerName, .Url = DefaultServer})
+            Dim cur As String = Signaling.NormalizeServer(SignalServer)
+            If cur Is Nothing Then cur = SignalServers(0).Url
+            Dim found As SignalServerEntry = SignalServers.Find(Function(x) Signaling.SameServer(x.Url, cur))
+            If found Is Nothing Then
+                found = New SignalServerEntry With {.Name = "My server", .Url = cur}
+                SignalServers.Add(found)
+            End If
+            SignalServer = found.Url
+        End Sub
 
         Public Sub Save()
             Try

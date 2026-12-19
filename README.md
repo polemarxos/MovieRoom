@@ -84,7 +84,7 @@ The script installs ntfy from its official package source (Intel/AMD and ARM), w
 
 **3. Check** - open `http://YOUR-SERVER-IP:8085` in a browser; the ntfy page should appear.
 
-**4. Use it** - in MovieRoom open *Settings > Signalling service* and enter `http://YOUR-SERVER-IP:8085`. Everyone in the room must use the same server.
+**4. Use it** - in MovieRoom open *Settings*, press **Servers**, then **Add**: give it a name and the address `http://YOUR-SERVER-IP:8085`, press **Test**, then **Use this**. You can keep several servers in the list (ntfy.sh stays there) and switch between them from the drop-down in Settings. Everyone in the room must use the same server.
 
 Plain `http` is fine here: everything MovieRoom posts is encrypted with the room code. Your server's address is only saved in each PC's settings (`%APPDATA%\MovieRoom`), never in this repository.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Signalling servers list: in Settings, choose the server from a list, and with **Servers** add, edit, remove and test servers (for example your own ntfy server next to ntfy.sh).
+- Your own server can use plain `http://` (for example `http://YOUR-SERVER-IP:8085`); an address typed without `http://` is completed for you.
+- Test button checks that a server answers before you use it.
+
 ## 1.2.1
 
 - Full screen: the control bar is hidden and shows only when you move the mouse to the bottom of the screen; it hides again when the mouse leaves. It now floats over the picture, so the video no longer jumps when it appears.

@@ -76,7 +76,7 @@ jobs:
           if (Test-Path $out) { Get-ChildItem $out | Format-Table Name, Length }
           if (-not $finished) { throw "The screenshot run did not finish" }
           if ($p.ExitCode -ne 0) { throw "The screenshot run failed ($($p.ExitCode))" }
-          if ((Get-ChildItem $out -Filter *.png).Count -lt 12) { throw "Some screenshots are missing" }
+          if ((Get-ChildItem $out -Filter *.png).Count -lt 13) { throw "Some screenshots are missing" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

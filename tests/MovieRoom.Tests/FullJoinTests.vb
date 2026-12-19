@@ -68,6 +68,10 @@ Public Class FakeNtfy
                 Await Write(s, "HTTP/1.1 200 OK" & vbCrLf & "Content-Length: 2" & vbCrLf & "Connection: close" & vbCrLf & vbCrLf & "{}")
                 Return
             End If
+            If path = "/v1/health" Then
+                Await Write(s, "HTTP/1.1 200 OK" & vbCrLf & "Content-Length: 16" & vbCrLf & "Connection: close" & vbCrLf & vbCrLf & "{""healthy"":true}")
+                Return
+            End If
             If path.Contains("poll=1") Then
                 Dim body As String
                 SyncLock _messages
