@@ -17,7 +17,7 @@ Watch movies together with friends, each on their own Windows PC, in perfect syn
 - **Chat, voice and reactions.** Text chat, push-to-talk voice (hold **V** or the mic button), and emoji reactions that float over the video. Messages like "Maria paused at 1:02:14" show who did what.
 - **Host tools.** Only-the-host-controls mode, a ready check that starts the movie when everyone is ready, auto-pause while someone is still loading, a room password, and a playlist.
 - **Private.** Every connection is encrypted (ECDH + AES-256-GCM) and must prove it knows the room code and password.
-- **Your own signalling server**: keep a list of servers (ntfy.sh and your own), test them, and share them with friends by export/import. A one-line install script for Ubuntu servers is included.
+- **Your own signalling server.** Keep a list of servers (ntfy.sh and your own), test them, and share them with friends by export/import. A one-line install script for Ubuntu servers is included.
 
 ## Screenshots
 
