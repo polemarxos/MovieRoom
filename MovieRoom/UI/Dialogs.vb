@@ -165,8 +165,8 @@ Namespace MovieRoom
         Private ReadOnly _stream As New ChoiceCard() With {.Title = "Stream from my PC", .Description = "Friends don't need the file. It is sent from this PC, so your upload speed matters."}
         Private ReadOnly _sync As New ChoiceCard() With {.Title = "Everyone has the same file", .Description = "Only play, pause and seeking are shared. Best quality, almost no internet needed."}
         Private ReadOnly _password As New TextBox() With {.UseSystemPasswordChar = True}
-        Private ReadOnly _hostOnly As New CheckBox() With {.Text = "Only I can play, pause and seek"}
-        Private ReadOnly _autoPause As New CheckBox() With {.Text = "Pause for everyone while someone is loading"}
+        Private ReadOnly _hostOnly As New DarkCheck() With {.Text = "Only I can play, pause and seek"}
+        Private ReadOnly _autoPause As New DarkCheck() With {.Text = "Pause for everyone while someone is loading"}
 
         Public Sub New()
             MyBase.New("Host a room", 560, 470)

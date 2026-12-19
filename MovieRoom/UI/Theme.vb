@@ -196,10 +196,6 @@ Namespace MovieRoom
 
         Public Sub StyleCheck(c As CheckBox)
             c.ForeColor = Text
-            c.BackColor = Color.Transparent
-            c.FlatStyle = FlatStyle.Flat
-            c.FlatAppearance.BorderColor = Border
-            c.FlatAppearance.CheckedBackColor = Accent
             c.Font = UiFont
             c.AutoSize = True
         End Sub

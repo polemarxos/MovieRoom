@@ -15,8 +15,8 @@ Namespace MovieRoom
         Private ReadOnly _name As New TextBox() With {.MaxLength = 24}
         Private ReadOnly _ptt As New ComboBox() With {.DropDownStyle = ComboBoxStyle.DropDownList}
         Private ReadOnly _mic As New ComboBox() With {.DropDownStyle = ComboBoxStyle.DropDownList}
-        Private ReadOnly _chatOnVideo As New CheckBox() With {.Text = "Show chat messages on the video"}
-        Private ReadOnly _updates As New CheckBox() With {.Text = "Check for MovieRoom updates at start"}
+        Private ReadOnly _chatOnVideo As New DarkCheck() With {.Text = "Show chat messages on the video"}
+        Private ReadOnly _updates As New DarkCheck() With {.Text = "Check for MovieRoom updates at start"}
         Private ReadOnly _port As New TextBox()
         Private ReadOnly _signal As New TextBox()
 
@@ -53,10 +53,10 @@ Namespace MovieRoom
             Place(_chatOnVideo, 0, y)
             Place(_updates, 0, y + 30)
             y += 72
-            Place(Theme.MakeLabel("Network port (when hosting)", True), 0, y)
+            Place(Theme.MakeLabel("Hosting port", True), 0, y)
             Theme.StyleInput(_port) : _port.Text = s.Port.ToString(CultureInfo.InvariantCulture)
             Place(_port, 0, y + 22, 120)
-            Place(Theme.MakeLabel("Signalling service", True), 150, y)
+            Place(Theme.MakeLabel("Signalling service (to swap addresses)", True), 150, y)
             Theme.StyleInput(_signal) : _signal.Text = s.SignalServer
             Place(_signal, 150, y + 22, ContentWidth - 150)
             y += 70
@@ -141,9 +141,9 @@ Namespace MovieRoom
         Private ReadOnly _outline As New Slider() With {.Minimum = 0, .Maximum = 60}
         Private ReadOnly _pos As New Slider() With {.Minimum = 50, .Maximum = 100}
         Private ReadOnly _delay As New Slider() With {.Minimum = -100, .Maximum = 100}
-        Private ReadOnly _bold As New CheckBox() With {.Text = "Bold"}
-        Private ReadOnly _box As New CheckBox() With {.Text = "Dark box behind the text"}
-        Private ReadOnly _override As New CheckBox() With {.Text = "Use my style for styled (.ass) subtitles too"}
+        Private ReadOnly _bold As New DarkCheck() With {.Text = "Bold"}
+        Private ReadOnly _box As New DarkCheck() With {.Text = "Dark box behind the text"}
+        Private ReadOnly _override As New DarkCheck() With {.Text = "Use my style for styled (.ass) subtitles too"}
         Private ReadOnly _codepage As New ComboBox() With {.DropDownStyle = ComboBoxStyle.DropDownList}
         Private ReadOnly _textColor As New FlatButton() With {.Text = "Text colour", .Kind = ButtonStyle.Neutral, .Size = New Size(150, 32)}
         Private ReadOnly _edgeColor As New FlatButton() With {.Text = "Outline colour", .Kind = ButtonStyle.Neutral, .Size = New Size(150, 32)}

@@ -117,8 +117,9 @@ Namespace MovieRoom
             Dim gf As Font = If(BigGlyph, Theme.IconFontBig, Theme.IconFont)
             Dim flags As TextFormatFlags = TextFormatFlags.VerticalCenter Or TextFormatFlags.NoPadding Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis
             If Glyph <> "" AndAlso Text <> "" Then
-                Dim gs As Size = TextRenderer.MeasureText(g, Glyph, gf, Size.Empty, flags)
-                Dim ts As Size = TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags)
+                Dim measure As TextFormatFlags = TextFormatFlags.NoPadding Or TextFormatFlags.SingleLine     ' no ellipsis: it would measure against an empty box
+                Dim gs As Size = TextRenderer.MeasureText(g, Glyph, gf, Size.Empty, measure)
+                Dim ts As Size = TextRenderer.MeasureText(g, Text, Font, Size.Empty, measure)
                 Dim gap As Integer = Theme.Px(Me, 8)
                 Dim total As Integer = gs.Width + gap + ts.Width
                 Dim x As Integer = Math.Max(Theme.Px(Me, 6), (Width - total) \ 2)
@@ -495,6 +496,59 @@ Namespace MovieRoom
             Next
             Return palette(CInt(h Mod palette.Length))
         End Function
+    End Class
+
+    ''' <summary>Check box drawn in the app's colours (the standard flat one shows a white tick on a white box).</summary>
+    Public Class DarkCheck
+        Inherits CheckBox
+
+        Public Sub New()
+            SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw, True)
+            ForeColor = Theme.Text
+            Font = Theme.UiFont
+            AutoSize = True
+            Cursor = Cursors.Hand
+        End Sub
+
+        Public Overrides Function GetPreferredSize(proposedSize As Size) As Size
+            Dim ts As Size = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding Or TextFormatFlags.SingleLine)
+            Return New Size(Theme.Px(Me, 28) + ts.Width + Theme.Px(Me, 4), Math.Max(Theme.Px(Me, 24), ts.Height + Theme.Px(Me, 6)))
+        End Function
+
+        Protected Overrides Sub OnTextChanged(e As EventArgs)
+            MyBase.OnTextChanged(e)
+            If AutoSize Then Size = GetPreferredSize(Size.Empty)
+        End Sub
+
+        Protected Overrides Sub OnPaint(e As PaintEventArgs)
+            Dim g As Graphics = e.Graphics
+            g.SmoothingMode = SmoothingMode.AntiAlias
+            g.Clear(If(Parent IsNot Nothing, Parent.BackColor, Theme.Bg))
+            Dim box As Integer = Theme.Px(Me, 18)
+            Dim r As New RectangleF(1.5F, (Height - box) / 2.0F, box, box)
+            Using p As GraphicsPath = Theme.RoundRect(r, Theme.PxF(Me, 4))
+                If Checked Then
+                    Using b As New SolidBrush(If(Enabled, Theme.Accent, Theme.Surface3))
+                        g.FillPath(b, p)
+                    End Using
+                Else
+                    Using b As New SolidBrush(Theme.Surface2)
+                        g.FillPath(b, p)
+                    End Using
+                    Using pen As New Pen(If(Focused, Theme.Text, Theme.Muted), 1.5F)
+                        g.DrawPath(pen, p)
+                    End Using
+                End If
+            End Using
+            If Checked Then
+                Dim k As Single = box / 18.0F
+                Using pen As New Pen(Color.White, 2.2F * k) With {.StartCap = LineCap.Round, .EndCap = LineCap.Round, .LineJoin = LineJoin.Round}
+                    g.DrawLines(pen, {New PointF(r.X + 4.5F * k, r.Y + 9.5F * k), New PointF(r.X + 7.8F * k, r.Y + 12.8F * k), New PointF(r.X + 13.5F * k, r.Y + 5.5F * k)})
+                End Using
+            End If
+            Dim tr As New Rectangle(Theme.Px(Me, 28), 0, Width - Theme.Px(Me, 28), Height)
+            TextRenderer.DrawText(g, Text, Font, tr, If(Enabled, ForeColor, Theme.Muted), TextFormatFlags.VerticalCenter Or TextFormatFlags.NoPadding Or TextFormatFlags.SingleLine)
+        End Sub
     End Class
 
     ''' <summary>Panel with rounded corners and an optional border (cards on the start screen).</summary>

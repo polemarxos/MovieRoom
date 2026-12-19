@@ -62,8 +62,8 @@ Namespace MovieRoom
         Private ReadOnly _chatInput As New TextBox() With {.MaxLength = 500}
         Private ReadOnly _playlist As New PlaylistBox() With {.Dock = DockStyle.Fill}
         Private ReadOnly _readyCheckButton As New FlatButton() With {.Kind = ButtonStyle.Neutral, .Glyph = Theme.IcoCheck, .Text = "Ready check", .Size = New Size(150, 34)}
-        Private ReadOnly _hostOnlyCheck As New CheckBox() With {.Text = "Only I control playback"}
-        Private ReadOnly _autoPauseCheck As New CheckBox() With {.Text = "Pause while someone loads"}
+        Private ReadOnly _hostOnlyCheck As New DarkCheck() With {.Text = "Only I control playback"}
+        Private ReadOnly _autoPauseCheck As New DarkCheck() With {.Text = "Pause while someone loads"}
         Private ReadOnly _pickFileButton As New FlatButton() With {.Kind = ButtonStyle.Primary, .Glyph = Theme.IcoFolder, .Text = "Choose my copy", .Size = New Size(170, 34), .Visible = False}
 
         ' state
@@ -126,6 +126,9 @@ Namespace MovieRoom
             _titleLabel.AutoEllipsis = True
             _titleLabel.Size = New Size(380, 22)
             _modeLabel.Location = New Point(53, 29)
+            _modeLabel.AutoSize = False
+            _modeLabel.AutoEllipsis = True
+            _modeLabel.Size = New Size(380, 18)
             _top.Controls.AddRange({icon, _titleLabel, _modeLabel})
             Dim right As New FlowLayoutPanel() With {.Dock = DockStyle.Right, .FlowDirection = FlowDirection.RightToLeft, .AutoSize = True,
                                                       .WrapContents = False, .Padding = New Padding(0, 9, 10, 0), .BackColor = Color.Transparent}
@@ -136,6 +139,11 @@ Namespace MovieRoom
             _netLabel.Margin = New Padding(6, 9, 8, 0)
             right.Controls.Add(_netLabel)
             _top.Controls.Add(right)
+            AddHandler _top.Resize, Sub(s, e)
+                                        Dim w As Integer = right.Left - _titleLabel.Left - 12
+                                        _titleLabel.Width = Math.Max(60, w)
+                                        _modeLabel.Width = Math.Max(60, w)
+                                    End Sub
             _codeButton.Text = _room.Code
             _tips.SetToolTip(_codeButton, "Copy the room code")
             _tips.SetToolTip(_inviteButton, "Copy an invite message for your friends")
@@ -1248,9 +1256,9 @@ Namespace MovieRoom
         End Sub
 
         Public Sub RenderOverlayInto(bmp As Bitmap)
+            ' the picture is of the whole window (title bar included), so measure from the window's corner
             Dim r As Rectangle = _video.RectangleToScreen(_video.ClientRectangle)
-            Dim formOrigin As Point = PointToScreen(Point.Empty)
-            Dim area As New Rectangle(r.X - formOrigin.X, r.Y - formOrigin.Y, r.Width, r.Height)
+            Dim area As New Rectangle(r.X - Left, r.Y - Top, r.Width, r.Height)
             Using g As Graphics = Graphics.FromImage(bmp)
                 ' a stand-in for the movie picture
                 Using b As New LinearGradientBrush(area, Color.FromArgb(28, 44, 70), Color.FromArgb(8, 10, 16), LinearGradientMode.Vertical)
