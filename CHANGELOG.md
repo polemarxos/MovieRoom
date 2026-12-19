@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- The path through both routers over UDP now works on every Windows (it needed Windows 11 before, and on many PCs it never ran). It also uses the very connection the routers opened, which gets through more routers.
+- Router port opening (UPnP) tries every router that answers and every internet connection inside it. Many DSL routers list an unused connection first and refused before ("Not available Action").
+- The log says which path connected, or why none did.
+
 ## 1.1.0
 
 - Joining works through many more routers: when the normal connection is blocked, MovieRoom now also connects over UDP through both routers (QUIC, Windows 11), tries IPv6, and lets the host connect back to the guest (the guest's router is asked to open a port too). Before, only TCP was tried, which many routers block.

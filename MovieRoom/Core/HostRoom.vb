@@ -28,6 +28,8 @@ Namespace MovieRoom
         Public ShowPublic As Boolean
         ''' <summary>Tests: no UPnP, STUN or signalling (local connections only).</summary>
         Public LocalOnly As Boolean
+        ''' <summary>Tests: use signalling even with LocalOnly, and don't publish any address (forces the paths through the routers).</summary>
+        Public TestRoutersOnly As Boolean
     End Class
 
     ''' <summary>The host's side: accepts guests, keeps the clock, relays chat and voice, and sends the movie in Stream mode.</summary>
@@ -182,7 +184,14 @@ Namespace MovieRoom
             For Each a As IPAddress In If(_opt.LocalOnly, {IPAddress.Loopback}.ToList(), NetUtil.LocalAddresses())
                 AddCandidate(New IPEndPoint(a, _ListenPort))
             Next
-            If _opt.LocalOnly Then Return
+            If _opt.LocalOnly AndAlso Not _opt.TestRoutersOnly Then Return
+            If _opt.TestRoutersOnly Then
+                SyncLock _candidates
+                    _candidates.Clear()
+                End SyncLock
+                StartSignalling(ct)
+                Return
+            End If
 
             OnStatus("Asking your router to open a port...")
             _upnp = New UpnpPortMapper()
@@ -197,6 +206,13 @@ Namespace MovieRoom
             Dim pub As IPEndPoint = Await stunTask
             If pub IsNot Nothing Then AddCandidate(New IPEndPoint(pub.Address, _ListenPort))   ' for hole punching (most routers keep the port)
 
+            StartSignalling(ct)
+            StartAnnouncing()
+            ' short: it sits in the top bar (the reason is in the log)
+            OnStatus(If(_UpnpStatus = "", "Router port open", "Router port closed: friends connect through the routers"))
+        End Function
+
+        Private Sub StartSignalling(ct As CancellationToken)
             _signal = New Signaling(_opt.SignalServer, Code)
             AddHandler _signal.MessageReceived, AddressOf OnSignal
             _signal.StartListening()
@@ -221,10 +237,7 @@ Namespace MovieRoom
                                                        End Try
                                                    End While
                                                End Function)
-            StartAnnouncing()
-            ' short: it sits in the top bar (the reason is in the log)
-            OnStatus(If(_UpnpStatus = "", "Router port open", "Router port closed: friends connect through the routers"))
-        End Function
+        End Sub
 
         Private Function StartListener(family As AddressFamily, port As Integer) As TcpListener
             For Each p As Integer In {port, port + 1, port + 2, 0}
@@ -286,7 +299,7 @@ Namespace MovieRoom
             End SyncLock
             Dim tcpTargets As List(Of IPEndPoint) = EndpointsOf(m("c"))
             Dim udpTargets As List(Of IPEndPoint) = EndpointsOf(m("u"))
-            Dim wantsQuic As Boolean = Json.Bool(m, "q") AndAlso udpTargets.Count > 0 AndAlso QuicLink.Supported
+            Dim wantsUdp As Boolean = udpTargets.Count > 0
             Dim ct As CancellationToken = _cts.Token
             Task.Run(Async Function()
                          Dim udp As UdpClient = Nothing
@@ -296,7 +309,7 @@ Namespace MovieRoom
                              reply("k") = "punch" : reply("j") = joinId
                              reply("c") = ToJsonArray(Candidates())
                              Dim mine As New List(Of String)
-                             If wantsQuic Then
+                             If wantsUdp Then
                                  udp = NetUtil.NewUdp()
                                  udpPort = CType(udp.Client.LocalEndPoint, IPEndPoint).Port
                                  Dim pub As IPEndPoint = If(_opt.LocalOnly, Nothing, Await NetUtil.StunAsync(udp, ct))
@@ -319,22 +332,15 @@ Namespace MovieRoom
                                                                 End If
                                                             End Function)
                              If udp IsNot Nothing Then
-                                 Await NetUtil.SendPunchesAsync(udp, udpTargets, 8, 150, ct)
-                                 udp.Dispose()
-                                 udp = Nothing
-                                 Using t As New CancellationTokenSource(TimeSpan.FromSeconds(30))
-                                     Using l = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
-                                         Try
-                                             Dim qs As Stream = Await QuicLink.AcceptOneAsync(udpPort, l.Token)
-                                             Dim remote As String = CType(qs, QuicLinkStream).RemoteEndPoint.ToString()
-                                             Log.Write("Reached the guest over UDP: " & remote)
-                                             Await AcceptStreamAsync(qs, remote & " (UDP)")
-                                         Catch ex As OperationCanceledException
-                                         Catch ex As Exception
-                                             Log.Write("UDP path to the guest failed", ex)
-                                         End Try
-                                     End Using
-                                 End Using
+                                 Dim found As IPEndPoint = Await UdpLink.PunchAsync(udp, Function() udpTargets, joinId, "H"c, 30000, ct)
+                                 If found IsNot Nothing Then
+                                     Log.Write("Reached the guest over UDP: " & found.ToString())
+                                     Dim link As Stream = UdpLink.OpenStream(udp, found, joinId)
+                                     udp = Nothing          ' the stream owns the socket now
+                                     Await AcceptStreamAsync(link, found.ToString() & " (UDP)")
+                                 Else
+                                     Log.Write("UDP path to the guest: no answer")
+                                 End If
                              End If
                              Await tcpTask
                          Catch ex As Exception

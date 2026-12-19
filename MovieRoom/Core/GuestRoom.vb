@@ -16,6 +16,8 @@ Namespace MovieRoom
         Public CodeOrInvite As String = ""
         Public Password As String = ""
         Public SignalServer As String = "https://ntfy.sh"
+        ''' <summary>Tests: only the UDP path through the routers.</summary>
+        Public TestUdpOnly As Boolean
     End Class
 
     ''' <summary>Joining fails with this; Message is shown to the user as it is.</summary>
@@ -117,7 +119,7 @@ Namespace MovieRoom
                     End If
 
                     If link Is Nothing Then
-                        result = Await ThroughRoutersAsync(signal, hostCandidates, progress, ct)
+                        result = Await ThroughRoutersAsync(signal, hostCandidates, progress, ct, opt.TestUdpOnly)
                         link = result.Link
                         via = result.Via
                         room._upnp = result.Upnp
@@ -208,7 +210,8 @@ Namespace MovieRoom
         '''  2. TCP through both routers (both connect to each other at the same moment), IPv4 and IPv6.
         '''  3. The host connects back to us: we listen, and ask our own router to open the port (UPnP).
         ''' </summary>
-        Private Shared Async Function ThroughRoutersAsync(signal As Signaling, hostCandidates As List(Of IPEndPoint), progress As Action(Of String), outerCt As CancellationToken) As Task(Of RouterResult)
+        Private Shared Async Function ThroughRoutersAsync(signal As Signaling, hostCandidates As List(Of IPEndPoint), progress As Action(Of String), outerCt As CancellationToken,
+                                                          Optional udpOnly As Boolean = False) As Task(Of RouterResult)
             progress?.Invoke("Opening a direct path through both routers...")
             Dim res As New RouterResult()
             Using cts As CancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(outerCt)
@@ -247,15 +250,11 @@ Namespace MovieRoom
                                                                End Using
                                                            End Function)
 
-                ' UDP socket for QUIC: its public port comes from STUN, through this very socket
-                Dim udp As UdpClient = Nothing
-                Dim udpPort As Integer = 0
-                Dim pubU As IPEndPoint = Nothing
-                If QuicLink.Supported Then
-                    udp = NetUtil.NewUdp()
-                    udpPort = CType(udp.Client.LocalEndPoint, IPEndPoint).Port
-                    pubU = Await NetUtil.StunAsync(udp, ct)
-                End If
+                ' UDP socket: its public port comes from STUN, through this very socket, and the same socket is used afterwards
+                Dim udp As UdpClient = NetUtil.NewUdp()
+                Dim udpOwned As Boolean = False          ' True once the stream owns it
+                Dim udpPort As Integer = CType(udp.Client.LocalEndPoint, IPEndPoint).Port
+                Dim pubU As IPEndPoint = Await NetUtil.StunAsync(udp, ct)
                 Dim pubIp As IPAddress = If(pubU IsNot Nothing, pubU.Address, Nothing)
                 If pubIp Is Nothing Then
                     Dim p As IPEndPoint = Await NetUtil.StunPublicAddressAsync(ct)
@@ -279,7 +278,7 @@ Namespace MovieRoom
                 If pubU IsNot Nothing Then udpMine.Add(NetUtil.FormatEndpoint(pubU))
                 For Each a As IPAddress In NetUtil.LocalAddresses()
                     tcpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, localPort)))
-                    If udp IsNot Nothing AndAlso a.AddressFamily = AddressFamily.InterNetwork Then udpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, udpPort)))
+                    If a.AddressFamily = AddressFamily.InterNetwork Then udpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, udpPort)))
                 Next
 
                 ' the host's answer (its UDP address for this join)
@@ -291,11 +290,15 @@ Namespace MovieRoom
                 signal.StartListening()
                 Await Task.Delay(400, ct)          ' let the listening connection open before the host can answer
 
+                If udpOnly Then
+                    listener4?.Stop() : listener6?.Stop()
+                    listener4 = Nothing : listener6 = Nothing
+                    tcpMine.Clear()
+                End If
                 Dim j As New JsonObject()
                 j("k") = "join" : j("j") = joinId
                 j("c") = ToArray(tcpMine)
                 j("u") = ToArray(udpMine)
-                j("q") = (udp IsNot Nothing)
                 Try
                     Await signal.PublishAsync(j, ct)
                 Catch ex As Exception
@@ -324,6 +327,7 @@ Namespace MovieRoom
 
                 ' 2. TCP through both routers, IPv4 and IPv6
                 Dim unusedTcp As Task = Task.Run(Async Function()
+                                                     If udpOnly Then Return
                                                      Try
                                                          Dim s As Socket = Await NetUtil.PunchAsync(hostCandidates, localPort, 25000, ct)
                                                          If s IsNot Nothing Then offer(New NetworkStream(s, ownsSocket:=True), s.RemoteEndPoint.ToString() & " (TCP through both routers)")
@@ -331,31 +335,26 @@ Namespace MovieRoom
                                                      End Try
                                                  End Function)
 
-                ' 1. UDP (QUIC) through both routers, once the host has said where
+                ' 1. UDP through both routers: punch towards the host's UDP address for this join (it comes in the host's
+                '    answer; the host's own punches may even arrive first) and run the reliable stream over that socket
+                Dim hostUdp As New List(Of IPEndPoint)
+                Dim unusedReply As Task = reply.Task.ContinueWith(Sub(t)
+                                                                      If t.Status <> TaskStatus.RanToCompletion Then Return
+                                                                      res.HostAnswered = True
+                                                                      SyncLock hostUdp
+                                                                          hostUdp.AddRange(EndpointsOf(t.Result("u")))
+                                                                      End SyncLock
+                                                                  End Sub)
                 Dim udpTask As Task = Task.Run(Async Function()
                                                    Try
-                                                       Dim r As JsonObject = Await reply.Task.WaitAsync(TimeSpan.FromSeconds(20), ct)
-                                                       res.HostAnswered = True
-                                                       Dim targets As List(Of IPEndPoint) = EndpointsOf(r("u"))
-                                                       If udp Is Nothing OrElse targets.Count = 0 Then Return
-                                                       ' same public address = same network: LAN addresses first, otherwise the public one first
-                                                       Dim sameNetwork As Boolean = pubIp IsNot Nothing AndAlso targets.Any(Function(e) e.Address.Equals(pubIp))
-                                                       targets = targets.OrderBy(Function(e) If(NetUtil.IsPrivateV4(e.Address) = sameNetwork, 0, 1)).ToList()
-                                                       Await NetUtil.SendPunchesAsync(udp, targets, 6, 150, ct)
-                                                       udp.Dispose()           ' QUIC takes over the same port (the router keeps the mapping)
-                                                       For Each ep As IPEndPoint In targets
-                                                           Try
-                                                               Using t As New CancellationTokenSource(9000)
-                                                                   Using l = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
-                                                                       Dim s As Stream = Await QuicLink.ConnectAsync(ep, udpPort, l.Token)
-                                                                       offer(s, NetUtil.FormatEndpoint(ep) & " (UDP through both routers)")
-                                                                       Return
-                                                                   End Using
-                                                               End Using
-                                                           Catch ex As Exception When Not ct.IsCancellationRequested
-                                                               Log.Write("QUIC to " & ep.ToString() & " failed", ex)
-                                                           End Try
-                                                       Next
+                                                       Dim found As IPEndPoint = Await UdpLink.PunchAsync(udp, Function()
+                                                                                                                  SyncLock hostUdp
+                                                                                                                      Return hostUdp.ToList()
+                                                                                                                  End SyncLock
+                                                                                                              End Function, joinId, "G"c, 30000, ct)
+                                                       If found Is Nothing Then Return
+                                                       udpOwned = True
+                                                       offer(UdpLink.OpenStream(udp, found, joinId), NetUtil.FormatEndpoint(found) & " (UDP through both routers)")
                                                    Catch ex As Exception
                                                        If Not ct.IsCancellationRequested Then Log.Write("UDP path failed", ex)
                                                    End Try
@@ -372,9 +371,10 @@ Namespace MovieRoom
                 Try
                     listener4?.Stop()
                     listener6?.Stop()
-                    udp?.Dispose()
+                    If Not udpOwned Then udp.Dispose()
                 Catch
                 End Try
+                Log.Write(If(res.Link Is Nothing, "No path to the host worked (host answered: " & res.HostAnswered & ")", "Path to the host: " & res.Via))
                 If res.Link Is Nothing Then
                     If res.Upnp IsNot Nothing Then Await upnp.UnmapAsync()
                     res.Upnp = Nothing

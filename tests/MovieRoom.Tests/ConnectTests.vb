@@ -17,33 +17,6 @@ Public Class ConnectTests
     End Function
 
     <Fact>
-    Public Async Function QuicCarriesTheRoomConnection() As Task
-        ' QUIC needs Windows 11 / Server 2022 (or libmsquic on Linux). On Windows it must work: the CI runs this there.
-        If OperatingSystem.IsWindows() Then Assert.True(QuicLink.Supported, "QUIC is not available on this Windows")
-        If Not QuicLink.Supported Then Return
-        Dim hostPort As Integer = FreeUdpPort(), guestPort As Integer = FreeUdpPort()
-        Dim key As Byte() = RoomCode.RoomKey("K7PQ-2XMD", "pw")
-        Dim accept As Task(Of Stream) = QuicLink.AcceptOneAsync(hostPort, CancellationToken.None)
-        Await Task.Delay(300)
-        Using cs As Stream = Await QuicLink.ConnectAsync(New IPEndPoint(IPAddress.Loopback, hostPort), guestPort, CancellationToken.None)
-            ' the inbound stream shows up once the guest has written: that is the handshake's first message
-            Dim guestSide As Task(Of PeerConnection) = SecureChannel.HandshakeAsync(cs, PeerRole.Guest, key, CancellationToken.None)
-            Using ss As Stream = Await accept
-                Dim hostPeer As PeerConnection = Await SecureChannel.HandshakeAsync(ss, PeerRole.Host, key, CancellationToken.None)
-                Dim guestPeer As PeerConnection = Await guestSide
-                Dim got As New TaskCompletionSource(Of String)
-                AddHandler hostPeer.JsonReceived, Sub(p, m) got.TrySetResult(Json.Str(m, "text"))
-                hostPeer.Start() : guestPeer.Start()
-                Dim msg As JsonObject = Json.Msg("chat")
-                msg("text") = "over UDP"
-                guestPeer.SendJson(msg)
-                Assert.Equal("over UDP", Await got.Task.WaitAsync(TimeSpan.FromSeconds(10)))
-                hostPeer.Close("done") : guestPeer.Close("done")
-            End Using
-        End Using
-    End Function
-
-    <Fact>
     Public Async Function HostConnectsBackToAGuestThatListens() As Task
         Using host As New HostRoom("Host", New HostOptions With {.LocalOnly = True, .Port = 0, .Password = "pw"})
             Await host.StartAsync()
