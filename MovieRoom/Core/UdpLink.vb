@@ -22,6 +22,8 @@ Namespace MovieRoom
         Public Const SendQueueSegments As Integer = 2048
         ''' <summary>Stream data waits while more than this many packets are queued but not yet sent (keeps the delay for chat and sync short).</summary>
         Public Const BulkQueueLimit As Integer = 32
+        ''' <summary>Packets in flight at most (~150 KB): fast enough for a movie on a slow line, small enough not to flood it.</summary>
+        Public Const SendWindowSegments As Integer = 128
 
         Public Function PunchPacket(joinId As String, role As Char) As Byte()
             Return Encoding.ASCII.GetBytes(Magic & "|" & joinId & "|" & role)
@@ -104,8 +106,9 @@ Namespace MovieRoom
         Public Function OpenStream(udp As UdpClient, remote As IPEndPoint, joinId As String) As Stream
             Dim opt As New KcpConversationOptions With {
                 .Mtu = 1200,                    ' small enough for every internet path
-                .SendWindow = 512, .ReceiveWindow = 512, .RemoteReceiveWindow = 512,
+                .SendWindow = SendWindowSegments, .ReceiveWindow = 512, .RemoteReceiveWindow = 512,
                 .UpdateInterval = 10, .NoDelay = True, .FastResend = 2,
+                .DisableCongestionControl = True,       ' KCP's own control slows to a crawl on every lost packet (mobile lines)
                 .StreamMode = True,
                 .SendQueueSize = SendQueueSegments,
                 .KeepAliveOptions = New KcpKeepAliveOptions(3000, 30000)}

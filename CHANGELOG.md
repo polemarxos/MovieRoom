@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- Fixed: through both routers over UDP (for example to a phone on mobile data) the movie could arrive at only a few KB/s, so the friend's player stopped. A lost packet no longer slows the connection to a crawl: on a line like mobile data the movie now arrives about 20 times faster, while chat and syncing stay quick.
+
 ## 1.3.2
 
 - Fixed: when friends were connected through both routers over UDP (for example a phone on mobile data), chat, play/pause and syncing could lag by several seconds while the movie was streaming (a 7-second ping). The movie data now waits its turn, so messages go first and the ping stays near the real delay of the line.
