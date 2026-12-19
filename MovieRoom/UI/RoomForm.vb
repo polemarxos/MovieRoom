@@ -418,6 +418,7 @@ Namespace MovieRoom
 
         Private Sub RefreshRoom()
             Dim st As RoomState = _room.State()
+            _lastBannerState = st          ' the banner must never show an older room than the lists
             Dim sel As Integer = _members.SelectedIndex
             _members.Room = st
             _members.MyId = _room.MyId
