@@ -33,6 +33,9 @@ Namespace MovieRoom
         Public Property LastMode As Integer = 0
         Public Property LastHostOnly As Boolean = False
         Public Property LastAutoPause As Boolean = True
+        Public Property LastShowLan As Boolean = True
+        Public Property LastShowPublic As Boolean = False
+        Public Property LastRoomName As String = ""
         Public Property CheckUpdates As Boolean = True
         Public Property RecentCodes As New System.Collections.Generic.List(Of String)
         Public Property Subtitles As New SubtitleStyle()

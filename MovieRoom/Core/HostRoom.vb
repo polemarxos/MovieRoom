@@ -20,6 +20,12 @@ Namespace MovieRoom
         Public AutoPause As Boolean = True
         Public Port As Integer = 47800
         Public SignalServer As String = "https://ntfy.sh"
+        ''' <summary>Shown in the rooms list.</summary>
+        Public RoomName As String = ""
+        ''' <summary>Announce the room to MovieRoom apps on the same local network.</summary>
+        Public ShowOnLan As Boolean = True
+        ''' <summary>List the room publicly: anyone using MovieRoom can see it and join (a password keeps strangers out).</summary>
+        Public ShowPublic As Boolean
         ''' <summary>Tests: no UPnP, STUN or signalling (local connections only).</summary>
         Public LocalOnly As Boolean
     End Class
@@ -68,6 +74,85 @@ Namespace MovieRoom
         Public Overrides Function HostNowMs() As Long
             Return LocalMs()
         End Function
+
+        ' ---------- the rooms list ----------
+
+        Private _lanUdp As UdpClient
+
+        Public ReadOnly Property RoomName As String
+            Get
+                Return If(String.IsNullOrWhiteSpace(_opt.RoomName), MyName & "'s room", _opt.RoomName.Trim())
+            End Get
+        End Property
+
+        ''' <summary>How the room appears in other people's rooms list.</summary>
+        Public Function Info() As RoomInfo
+            Dim r As New RoomInfo With {.Code = Code, .Name = RoomName, .HostName = MyName, .Locked = _opt.Password <> ""}
+            SyncLock Gate
+                r.Mode = _state.Mode
+                r.People = _state.Members.Count
+                Dim it As PlaylistItem = _state.FindItem(_pb.ItemId)
+                r.Title = If(it Is Nothing, "", IO.Path.GetFileNameWithoutExtension(it.Title))
+            End SyncLock
+            SyncLock _candidates
+                r.Candidates = _candidates.Where(Function(c)
+                                                     Dim ep As IPEndPoint = Nothing
+                                                     Return NetUtil.TryParseEndpoint(c, ep) AndAlso NetUtil.IsPrivateV4(ep.Address)
+                                                 End Function).ToList()
+            End SyncLock
+            Return r
+        End Function
+
+        Private Sub AddInfo(o As JsonObject)
+            Dim r As RoomInfo = Info()
+            o("name") = r.Name : o("host") = r.HostName : o("title") = r.Title : o("lock") = r.Locked : o("n") = r.People
+            o("mode") = If(r.Mode = RoomMode.Sync, "sync", "stream")
+        End Sub
+
+        Private Sub StartAnnouncing()
+            Dim ct As CancellationToken = _cts.Token
+            If _opt.ShowOnLan Then
+                Try
+                    _lanUdp = New UdpClient(AddressFamily.InterNetwork) With {.EnableBroadcast = True}
+                Catch ex As Exception
+                    Log.Write("Local network announcements unavailable", ex)
+                End Try
+                If _lanUdp IsNot Nothing Then
+                    Task.Run(Async Function()
+                                 While Not ct.IsCancellationRequested
+                                     Try
+                                         Await RoomDirectory.AnnounceLanAsync(_lanUdp, Info())
+                                         Await Task.Delay(3000, ct)
+                                     Catch ex As OperationCanceledException
+                                         Exit While
+                                     Catch ex As ObjectDisposedException
+                                         Exit While
+                                     Catch ex As Exception
+                                         Log.Write("Local announcement failed", ex)
+                                     End Try
+                                 End While
+                             End Function)
+                End If
+            End If
+            If _opt.ShowPublic Then
+                Task.Run(Async Function()
+                             While Not ct.IsCancellationRequested
+                                 Try
+                                     Await RoomDirectory.PublishPublicAsync(_opt.SignalServer, Info(), ct)
+                                 Catch ex As OperationCanceledException
+                                     Exit While
+                                 Catch ex As Exception
+                                     Log.Write("Public listing failed", ex)
+                                 End Try
+                                 Try
+                                     Await Task.Delay(TimeSpan.FromSeconds(60), ct)
+                                 Catch
+                                     Exit While
+                                 End Try
+                             End While
+                         End Function)
+            End If
+        End Sub
 
         ''' <summary>Addresses guests can try (LAN, IPv6, router-forwarded, public).</summary>
         Public Function Candidates() As List(Of String)
@@ -121,6 +206,7 @@ Namespace MovieRoom
                                                            Dim o As New JsonObject()
                                                            o("k") = "offer"
                                                            o("c") = ToJsonArray(Candidates())
+                                                           AddInfo(o)
                                                            Await _signal.PublishAsync(o, ct)
                                                        Catch ex As OperationCanceledException
                                                            Exit While
@@ -135,7 +221,9 @@ Namespace MovieRoom
                                                        End Try
                                                    End While
                                                End Function)
-            OnStatus(If(_UpnpStatus = "", "Room is open.", "Room is open (router port not opened: friends connect directly)."))
+            StartAnnouncing()
+            ' short: it sits in the top bar (the reason is in the log)
+            OnStatus(If(_UpnpStatus = "", "Router port open", "Router port closed: friends connect through the routers"))
         End Function
 
         Private Function StartListener(family As AddressFamily, port As Integer) As TcpListener
@@ -180,31 +268,85 @@ Namespace MovieRoom
             Return list
         End Function
 
-        ''' <summary>A guest that couldn't connect directly asks to punch through: answer and punch towards it.</summary>
+        ''' <summary>
+        ''' A guest that couldn't connect directly asks for help: answer with a fresh UDP address for it, then at once
+        ''' punch UDP and wait for its QUIC connection, and connect to it over TCP (simultaneous connect, or straight to
+        ''' the port its router opened).
+        ''' </summary>
         Private Sub OnSignal(m As JsonObject)
             If Json.Str(m, "k") <> "join" Then Return
+            HandleJoin(m)
+        End Sub
+
+        ''' <summary>Friend for the tests (they call it without signalling).</summary>
+        Friend Sub HandleJoin(m As JsonObject)
             Dim joinId As String = Json.Str(m, "j")
             SyncLock _punchedJoins
                 If joinId = "" OrElse Not _punchedJoins.Add(joinId) Then Return
             End SyncLock
-            Dim targets As List(Of IPEndPoint) = EndpointsOf(m("c"))
+            Dim tcpTargets As List(Of IPEndPoint) = EndpointsOf(m("c"))
+            Dim udpTargets As List(Of IPEndPoint) = EndpointsOf(m("u"))
+            Dim wantsQuic As Boolean = Json.Bool(m, "q") AndAlso udpTargets.Count > 0 AndAlso QuicLink.Supported
             Dim ct As CancellationToken = _cts.Token
             Task.Run(Async Function()
+                         Dim udp As UdpClient = Nothing
+                         Dim udpPort As Integer = 0
                          Try
                              Dim reply As New JsonObject()
                              reply("k") = "punch" : reply("j") = joinId
                              reply("c") = ToJsonArray(Candidates())
-                             Await _signal.PublishAsync(reply, ct)
-                             Dim s As Socket = Await NetUtil.PunchAsync(targets, _ListenPort, 20000, ct)
-                             If s IsNot Nothing Then
-                                 Log.Write("Hole punching reached " & s.RemoteEndPoint.ToString())
-                                 Await AcceptSocketAsync(s)
+                             Dim mine As New List(Of String)
+                             If wantsQuic Then
+                                 udp = NetUtil.NewUdp()
+                                 udpPort = CType(udp.Client.LocalEndPoint, IPEndPoint).Port
+                                 Dim pub As IPEndPoint = If(_opt.LocalOnly, Nothing, Await NetUtil.StunAsync(udp, ct))
+                                 If pub IsNot Nothing Then mine.Add(NetUtil.FormatEndpoint(pub))
+                                 For Each a As IPAddress In If(_opt.LocalOnly, {IPAddress.Loopback}.ToList(), NetUtil.LocalAddresses())
+                                     If a.AddressFamily = AddressFamily.InterNetwork Then mine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, udpPort)))
+                                 Next
                              End If
+                             reply("u") = ToJsonArray(mine)
+                             LastJoinUdpPort = udpPort
+                             If _signal IsNot Nothing Then Await _signal.PublishAsync(reply, ct)
+                             Log.Write("Helping a guest connect. Its TCP " & String.Join(", ", tcpTargets) & " | UDP " & String.Join(", ", udpTargets) & " | ours UDP " & String.Join(", ", mine))
+
+                             Dim tcpTask As Task = Task.Run(Async Function()
+                                                                Dim s As Socket = Await NetUtil.PunchAsync(tcpTargets, _ListenPort, 25000, ct)
+                                                                If s IsNot Nothing Then
+                                                                    s.NoDelay = True
+                                                                    Log.Write("Reached the guest over TCP: " & s.RemoteEndPoint.ToString())
+                                                                    Await AcceptStreamAsync(New NetworkStream(s, ownsSocket:=True), s.RemoteEndPoint.ToString())
+                                                                End If
+                                                            End Function)
+                             If udp IsNot Nothing Then
+                                 Await NetUtil.SendPunchesAsync(udp, udpTargets, 8, 150, ct)
+                                 udp.Dispose()
+                                 udp = Nothing
+                                 Using t As New CancellationTokenSource(TimeSpan.FromSeconds(30))
+                                     Using l = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
+                                         Try
+                                             Dim qs As Stream = Await QuicLink.AcceptOneAsync(udpPort, l.Token)
+                                             Dim remote As String = CType(qs, QuicLinkStream).RemoteEndPoint.ToString()
+                                             Log.Write("Reached the guest over UDP: " & remote)
+                                             Await AcceptStreamAsync(qs, remote & " (UDP)")
+                                         Catch ex As OperationCanceledException
+                                         Catch ex As Exception
+                                             Log.Write("UDP path to the guest failed", ex)
+                                         End Try
+                                     End Using
+                                 End Using
+                             End If
+                             Await tcpTask
                          Catch ex As Exception
-                             Log.Write("Punching failed", ex)
+                             If Not ct.IsCancellationRequested Then Log.Write("Helping the guest connect failed", ex)
+                         Finally
+                             udp?.Dispose()
                          End Try
                      End Function)
         End Sub
+
+        ''' <summary>The UDP port opened for the last guest that asked for help (tests).</summary>
+        Friend Property LastJoinUdpPort As Integer
 
         Private Sub AcceptLoop(listener As TcpListener)
             Dim ct As CancellationToken = _cts.Token
@@ -213,7 +355,7 @@ Namespace MovieRoom
                              Try
                                  Dim s As Socket = Await listener.AcceptSocketAsync(ct)
                                  s.NoDelay = True
-                                 Dim unused As Task = AcceptSocketAsync(s)
+                                 Dim unused As Task = AcceptStreamAsync(New NetworkStream(s, ownsSocket:=True), If(s.RemoteEndPoint IsNot Nothing, s.RemoteEndPoint.ToString(), "?"))
                              Catch ex As OperationCanceledException
                                  Exit While
                              Catch ex As ObjectDisposedException
@@ -225,9 +367,7 @@ Namespace MovieRoom
                      End Function)
         End Sub
 
-        Private Async Function AcceptSocketAsync(s As Socket) As Task
-            Dim remote As String = If(s.RemoteEndPoint IsNot Nothing, s.RemoteEndPoint.ToString(), "?")
-            Dim stream As New NetworkStream(s, ownsSocket:=True)
+        Private Async Function AcceptStreamAsync(stream As Stream, remote As String) As Task
             Dim peer As PeerConnection
             Try
                 Using t As New CancellationTokenSource(15000)
@@ -888,7 +1028,26 @@ Namespace MovieRoom
                 _listener6?.Stop()
             Catch
             End Try
-            If _signal IsNot Nothing Then _signal.Dispose()
+            If _signal IsNot Nothing Then
+                ' tell the rooms list (recent and public) that the room is gone, without waiting long
+                Dim sig As Signaling = _signal
+                Dim closedInfo As RoomInfo = Info()
+                closedInfo.Closed = True
+                Dim t As Task = Task.Run(Async Function()
+                                             Using c As New CancellationTokenSource(3000)
+                                                 Try
+                                                     Dim o As New JsonObject()
+                                                     o("k") = "offer" : o("closed") = True
+                                                     Await sig.PublishAsync(o, c.Token)
+                                                     If _opt.ShowPublic Then Await RoomDirectory.PublishPublicAsync(_opt.SignalServer, closedInfo, c.Token)
+                                                 Catch
+                                                 End Try
+                                             End Using
+                                             sig.Dispose()
+                                         End Function)
+                t.Wait(3500)
+            End If
+            _lanUdp?.Dispose()
             Dim peers As List(Of PeerConnection) = _peers.Values.ToList()
             Task.Run(Async Function()
                          Await Task.Delay(300)          ' let "bye" go out

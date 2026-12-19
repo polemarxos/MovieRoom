@@ -7,7 +7,8 @@ Watch movies together with friends, each on their own Windows PC, in perfect syn
 ## Features
 
 - **Rooms with a code.** The host opens a room and shares its 8-letter code (like `K7PQ-2XMD`) or an invite link. Friends type it in and they're in.
-- **No router settings.** The host's app asks the router to open a port by itself (UPnP). If that's switched off, both apps punch a direct path through the two routers. Nothing is sent through a server: video, chat and voice go straight between the PCs.
+- **Rooms list.** The Join window shows the rooms on your local network, the rooms you joined before (while they are open) and rooms their hosts listed publicly.
+- **No router settings.** The host's app asks the router to open a port by itself (UPnP). If that's switched off, the two apps open a direct path through both routers, over UDP (QUIC) and TCP, IPv4 and IPv6, or the host connects back to the guest. Nothing is sent through a server: video, chat and voice go straight between the PCs.
 - **Two ways to watch**
   - **Stream:** the host's PC sends the movie. Friends don't need the file; the host's upload speed decides the quality.
   - **Sync:** everyone has the same file. Only play, pause and seeking are shared, so it needs almost no internet. MovieRoom checks that everyone picked the same file.
@@ -27,10 +28,10 @@ When you host a room for the first time, Windows asks whether MovieRoom may use 
 
 ## How to use
 
-1. Type your name and click **Host a room**. Choose Stream or Sync, optionally a password.
+1. Type your name and click **Host a room**. Choose Stream or Sync, a room name and optionally a password. Choose whether the room is shown on your network and in the public list.
 2. Add movies in the **Playlist** tab (or drag them onto the window).
 3. Click **Invite** and send the copied message to your friends.
-4. Friends click **Join a room** and paste the code or the invite.
+4. Friends click **Join a room** and pick the room in the list, or paste the code or the invite.
 5. Pick subtitles with the **CC** button, then press play. Everyone starts at the same moment.
 
 | Key | Action |
@@ -45,8 +46,10 @@ When you host a room for the first time, Windows asks whether MovieRoom may use 
 
 ## When friends can't connect
 
-- Turn on **UPnP** in the host's router, or let the friend host instead.
-- Some internet providers put routers behind their own network (CGNAT). Then direct connections can fail; IPv6 usually still works.
+- MovieRoom tries, in this order: the host's addresses (local network, IPv6, the port the host's router opened), then at the same time a UDP path through both routers (needs Windows 11 on both PCs), a TCP path through both routers, and the host connecting back to the guest.
+- If none works: turn on **UPnP** in either router, or let the other person host.
+- Mobile internet and some providers (CGNAT) are the strictest; IPv6 often still works there.
+- Details of every attempt are in `%APPDATA%\MovieRoom\log.txt` (Settings > Open log folder).
 - Joining from the same network (LAN) always works.
 - If the signalling service (ntfy.sh, used only to swap addresses at the start, encrypted) can't be reached, use the invite link instead of the code.
 

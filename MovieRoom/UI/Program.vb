@@ -125,7 +125,7 @@ Namespace MovieRoom
             Using f As New HostDialog()
                 Save(f, folder, "02-host-dialog")
             End Using
-            Using f As New JoinDialog("K7PQ-2XMD")
+            Using f As New JoinDialog() With {.DemoMode = True}
                 Save(f, folder, "03-join-dialog")
             End Using
             Using f As New ToolsDialog() With {.StartDownload = False}

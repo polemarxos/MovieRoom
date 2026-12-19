@@ -1,6 +1,7 @@
 Option Strict On
 Imports System.Buffers.Binary
 Imports System.Collections.Generic
+Imports System.IO
 Imports System.Linq
 Imports System.Net
 Imports System.Net.Sockets
@@ -77,15 +78,18 @@ Namespace MovieRoom
                 If NetUtil.TryParseEndpoint(c, ep) Then hostCandidates.Add(ep)
             Next
 
-            Dim socket As Socket = Nothing
+            Dim link As Stream = Nothing
+            Dim via As String = ""
             If hostCandidates.Count > 0 Then
                 progress?.Invoke("Connecting to the host...")
-                socket = Await NetUtil.ConnectFirstAsync(hostCandidates, 4000, ct)
+                Dim sock As Socket = Await NetUtil.ConnectFirstAsync(hostCandidates, 4000, ct)
+                If sock IsNot Nothing Then link = New NetworkStream(sock, ownsSocket:=True) : via = sock.RemoteEndPoint.ToString()
             End If
 
             Dim signal As Signaling = Nothing
+            Dim result As RouterResult = Nothing
             Try
-                If socket Is Nothing Then
+                If link Is Nothing Then
                     progress?.Invoke("Looking for the room...")
                     signal = New Signaling(opt.SignalServer, code)
                     Dim offer As JsonObject = Nothing
@@ -97,52 +101,65 @@ Namespace MovieRoom
                         Log.Write("Signalling poll failed", ex)
                         If hostCandidates.Count = 0 Then Throw New JoinException("Can't reach the signalling service (" & ex.Message & "). Ask the host for the invite link instead of the code.", ex)
                     End Try
+                    If offer IsNot Nothing AndAlso Json.Bool(offer, "closed") Then
+                        Throw New JoinException("This room was closed by its host.")
+                    End If
                     If offer Is Nothing AndAlso hostCandidates.Count = 0 Then
                         Throw New JoinException("No open room with this code was found. Check the code, and that the host's room is still open.")
                     End If
                     If offer IsNot Nothing Then
-                        Dim arr As JsonArray = TryCast(offer("c"), JsonArray)
-                        If arr IsNot Nothing Then
-                            For Each n As JsonNode In arr
-                                Dim ep As IPEndPoint = Nothing
-                                If n IsNot Nothing AndAlso NetUtil.TryParseEndpoint(n.GetValue(Of String)(), ep) AndAlso Not hostCandidates.Contains(ep) Then hostCandidates.Add(ep)
-                            Next
-                        End If
+                        For Each ep As IPEndPoint In EndpointsOf(offer("c"))
+                            If Not hostCandidates.Contains(ep) Then hostCandidates.Add(ep)
+                        Next
                         progress?.Invoke("Connecting to the host...")
-                        socket = Await NetUtil.ConnectFirstAsync(hostCandidates, 4000, ct)
+                        Dim sock As Socket = Await NetUtil.ConnectFirstAsync(hostCandidates, 4000, ct)
+                        If sock IsNot Nothing Then link = New NetworkStream(sock, ownsSocket:=True) : via = sock.RemoteEndPoint.ToString()
                     End If
 
-                    If socket Is Nothing Then
-                        socket = Await PunchAsync(signal, hostCandidates, progress, ct)
+                    If link Is Nothing Then
+                        result = Await ThroughRoutersAsync(signal, hostCandidates, progress, ct)
+                        link = result.Link
+                        via = result.Via
+                        room._upnp = result.Upnp
                     End If
                 End If
             Finally
                 If signal IsNot Nothing Then signal.Dispose()
             End Try
 
-            If socket Is Nothing Then
-                Throw New JoinException("Couldn't connect to the host. Both routers blocked the direct connection " &
-                                        "(UPnP is off on the host's router and the connection couldn't be punched through). " &
-                                        "Try turning on UPnP in the host's router, or join from another network.")
+            If link Is Nothing Then
+                Dim why As String
+                If result IsNot Nothing AndAlso Not result.HostAnswered Then
+                    why = "The host's app didn't answer. Check that the host still has the room open, then try again."
+                Else
+                    why = "The host was found, but both routers blocked every direct path (normal connection, the router port, and the paths through both routers over TCP and UDP)." &
+                          Environment.NewLine & Environment.NewLine &
+                          "What usually helps: turn on UPnP in either router, or let the other person host. " &
+                          "Mobile internet and some providers (CGNAT) are the strictest."
+                End If
+                Throw New JoinException("Couldn't connect to the host. " & why)
             End If
 
-            room._ConnectedVia = socket.RemoteEndPoint.ToString()
+            room._ConnectedVia = via
+            Log.Write("Connected to the host via " & via)
             progress?.Invoke("Checking the room password...")
-            Dim stream As New NetworkStream(socket, ownsSocket:=True)
             Try
                 Using t As New CancellationTokenSource(15000)
                     Using linked = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
-                        room._peer = Await SecureChannel.HandshakeAsync(stream, PeerRole.Guest, key, linked.Token)
+                        room._peer = Await SecureChannel.HandshakeAsync(link, PeerRole.Guest, key, linked.Token)
                     End Using
                 End Using
             Catch ex As System.Security.Authentication.AuthenticationException
-                stream.Dispose()
+                link.Dispose()
+                room.ReleaseRouter()
                 Throw New JoinException("Wrong room password.", ex)
             Catch ex As OperationCanceledException When ct.IsCancellationRequested
-                stream.Dispose()
+                link.Dispose()
+                room.ReleaseRouter()
                 Throw
             Catch ex As Exception
-                stream.Dispose()
+                link.Dispose()
+                room.ReleaseRouter()
                 Throw New JoinException("The connection to the host failed: " & ex.Message, ex)
             End Try
 
@@ -150,38 +167,225 @@ Namespace MovieRoom
             Return room
         End Function
 
-        ''' <summary>Tells the host (through signalling) where to punch to, and punches towards it at the same time.</summary>
-        Private Shared Async Function PunchAsync(signal As Signaling, hostCandidates As List(Of IPEndPoint), progress As Action(Of String), ct As CancellationToken) As Task(Of Socket)
+        Private Shared Function EndpointsOf(node As JsonNode) As List(Of IPEndPoint)
+            Dim list As New List(Of IPEndPoint)
+            Dim arr As JsonArray = TryCast(node, JsonArray)
+            If arr Is Nothing Then Return list
+            For Each n As JsonNode In arr
+                Dim ep As IPEndPoint = Nothing
+                If n IsNot Nothing AndAlso n.GetValueKind() = System.Text.Json.JsonValueKind.String AndAlso NetUtil.TryParseEndpoint(n.GetValue(Of String)(), ep) Then list.Add(ep)
+            Next
+            Return list
+        End Function
+
+        Private Shared Function ToArray(items As IEnumerable(Of String)) As JsonArray
+            Dim a As New JsonArray()
+            For Each s As String In items.Distinct()
+                a.Add(s)
+            Next
+            Return a
+        End Function
+
+        Private Class RouterResult
+            Public Link As Stream
+            Public Via As String = ""
+            Public HostAnswered As Boolean
+            Public Upnp As UpnpPortMapper
+        End Class
+
+        Private _upnp As UpnpPortMapper
+
+        ''' <summary>Removes the port this guest's router opened (when joining failed or the room ends).</summary>
+        Private Sub ReleaseRouter()
+            Dim u As UpnpPortMapper = Interlocked.Exchange(_upnp, Nothing)
+            If u IsNot Nothing Then Task.Run(Function() u.UnmapAsync())
+        End Sub
+
+        ''' <summary>
+        ''' When neither side can simply connect: asks the host (through signalling) to work with us, then tries at once
+        ''' (the first that works wins):
+        '''  1. UDP through both routers (QUIC): each side sends to the other's exact public UDP port, then they connect.
+        '''  2. TCP through both routers (both connect to each other at the same moment), IPv4 and IPv6.
+        '''  3. The host connects back to us: we listen, and ask our own router to open the port (UPnP).
+        ''' </summary>
+        Private Shared Async Function ThroughRoutersAsync(signal As Signaling, hostCandidates As List(Of IPEndPoint), progress As Action(Of String), outerCt As CancellationToken) As Task(Of RouterResult)
             progress?.Invoke("Opening a direct path through both routers...")
-            ' a free local port: the same number is used for STUN's mapping guess and for the TCP attempts
-            Dim localPort As Integer
-            Using probe As New Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
-                probe.Bind(New IPEndPoint(IPAddress.Any, 0))
-                localPort = CType(probe.LocalEndPoint, IPEndPoint).Port
+            Dim res As New RouterResult()
+            Using cts As CancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(outerCt)
+                cts.CancelAfter(TimeSpan.FromSeconds(35))
+                Dim ct As CancellationToken = cts.Token
+
+                ' TCP port: listened on (host connecting back) and used for the simultaneous connects
+                Dim listener4 As TcpListener = Nothing, listener6 As TcpListener = Nothing
+                Dim localPort As Integer = 0
+                For attempt As Integer = 1 To 5
+                    Try
+                        listener4 = New TcpListener(IPAddress.Any, 0)
+                        listener4.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, True)
+                        listener4.Start()
+                        localPort = CType(listener4.LocalEndpoint, IPEndPoint).Port
+                        Exit For
+                    Catch ex As SocketException
+                        listener4 = Nothing
+                    End Try
+                Next
+                Try
+                    listener6 = New TcpListener(IPAddress.IPv6Any, localPort)
+                    listener6.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, True)
+                    listener6.Server.DualMode = False
+                    listener6.Start()
+                Catch ex As Exception
+                    listener6 = Nothing
+                End Try
+
+                Dim upnp As New UpnpPortMapper()
+                Dim upnpTask As Task(Of String) = Task.Run(Async Function()
+                                                               Using t As New CancellationTokenSource(6000)
+                                                                   Using l = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
+                                                                       Return Await upnp.MapAsync(localPort, l.Token)
+                                                                   End Using
+                                                               End Using
+                                                           End Function)
+
+                ' UDP socket for QUIC: its public port comes from STUN, through this very socket
+                Dim udp As UdpClient = Nothing
+                Dim udpPort As Integer = 0
+                Dim pubU As IPEndPoint = Nothing
+                If QuicLink.Supported Then
+                    udp = NetUtil.NewUdp()
+                    udpPort = CType(udp.Client.LocalEndPoint, IPEndPoint).Port
+                    pubU = Await NetUtil.StunAsync(udp, ct)
+                End If
+                Dim pubIp As IPAddress = If(pubU IsNot Nothing, pubU.Address, Nothing)
+                If pubIp Is Nothing Then
+                    Dim p As IPEndPoint = Await NetUtil.StunPublicAddressAsync(ct)
+                    If p IsNot Nothing Then pubIp = p.Address
+                End If
+
+                Dim upnpError As String = "not tried"
+                Try
+                    upnpError = Await upnpTask
+                Catch ex As Exception
+                    upnpError = ex.Message
+                End Try
+
+                Dim tcpMine As New List(Of String)
+                If upnpError = "" AndAlso upnp.ExternalAddress IsNot Nothing Then
+                    tcpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(upnp.ExternalAddress, upnp.MappedPort)))
+                    res.Upnp = upnp
+                End If
+                If pubIp IsNot Nothing Then tcpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(pubIp, localPort)))
+                Dim udpMine As New List(Of String)
+                If pubU IsNot Nothing Then udpMine.Add(NetUtil.FormatEndpoint(pubU))
+                For Each a As IPAddress In NetUtil.LocalAddresses()
+                    tcpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, localPort)))
+                    If udp IsNot Nothing AndAlso a.AddressFamily = AddressFamily.InterNetwork Then udpMine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, udpPort)))
+                Next
+
+                ' the host's answer (its UDP address for this join)
+                Dim joinId As String = Convert.ToHexString(RandomNumberGenerator.GetBytes(8))
+                Dim reply As New TaskCompletionSource(Of JsonObject)(TaskCreationOptions.RunContinuationsAsynchronously)
+                AddHandler signal.MessageReceived, Sub(m)
+                                                       If Json.Str(m, "k") = "punch" AndAlso Json.Str(m, "j") = joinId Then reply.TrySetResult(m)
+                                                   End Sub
+                signal.StartListening()
+                Await Task.Delay(400, ct)          ' let the listening connection open before the host can answer
+
+                Dim j As New JsonObject()
+                j("k") = "join" : j("j") = joinId
+                j("c") = ToArray(tcpMine)
+                j("u") = ToArray(udpMine)
+                j("q") = (udp IsNot Nothing)
+                Try
+                    Await signal.PublishAsync(j, ct)
+                Catch ex As Exception
+                    Log.Write("Could not ask the host to connect", ex)
+                End Try
+                Log.Write("Join request sent. TCP " & String.Join(", ", tcpMine) & " | UDP " & String.Join(", ", udpMine) & " | UPnP: " & If(upnpError = "", "open", upnpError))
+
+                Dim winner As New TaskCompletionSource(Of (Link As Stream, Via As String))(TaskCreationOptions.RunContinuationsAsynchronously)
+                Dim offer As Action(Of Stream, String) = Sub(s, v)
+                                                             If Not winner.TrySetResult((s, v)) Then s.Dispose()
+                                                         End Sub
+
+                ' 3. the host connects back
+                For Each l As TcpListener In {listener4, listener6}
+                    If l Is Nothing Then Continue For
+                    Dim lst As TcpListener = l
+                    Dim unusedAccept As Task = Task.Run(Async Function()
+                                                            Try
+                                                                Dim s As Socket = Await lst.AcceptSocketAsync(ct)
+                                                                s.NoDelay = True
+                                                                offer(New NetworkStream(s, ownsSocket:=True), s.RemoteEndPoint.ToString() & " (the host connected back)")
+                                                            Catch
+                                                            End Try
+                                                        End Function)
+                Next
+
+                ' 2. TCP through both routers, IPv4 and IPv6
+                Dim unusedTcp As Task = Task.Run(Async Function()
+                                                     Try
+                                                         Dim s As Socket = Await NetUtil.PunchAsync(hostCandidates, localPort, 25000, ct)
+                                                         If s IsNot Nothing Then offer(New NetworkStream(s, ownsSocket:=True), s.RemoteEndPoint.ToString() & " (TCP through both routers)")
+                                                     Catch
+                                                     End Try
+                                                 End Function)
+
+                ' 1. UDP (QUIC) through both routers, once the host has said where
+                Dim udpTask As Task = Task.Run(Async Function()
+                                                   Try
+                                                       Dim r As JsonObject = Await reply.Task.WaitAsync(TimeSpan.FromSeconds(20), ct)
+                                                       res.HostAnswered = True
+                                                       Dim targets As List(Of IPEndPoint) = EndpointsOf(r("u"))
+                                                       If udp Is Nothing OrElse targets.Count = 0 Then Return
+                                                       ' same public address = same network: LAN addresses first, otherwise the public one first
+                                                       Dim sameNetwork As Boolean = pubIp IsNot Nothing AndAlso targets.Any(Function(e) e.Address.Equals(pubIp))
+                                                       targets = targets.OrderBy(Function(e) If(NetUtil.IsPrivateV4(e.Address) = sameNetwork, 0, 1)).ToList()
+                                                       Await NetUtil.SendPunchesAsync(udp, targets, 6, 150, ct)
+                                                       udp.Dispose()           ' QUIC takes over the same port (the router keeps the mapping)
+                                                       For Each ep As IPEndPoint In targets
+                                                           Try
+                                                               Using t As New CancellationTokenSource(9000)
+                                                                   Using l = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
+                                                                       Dim s As Stream = Await QuicLink.ConnectAsync(ep, udpPort, l.Token)
+                                                                       offer(s, NetUtil.FormatEndpoint(ep) & " (UDP through both routers)")
+                                                                       Return
+                                                                   End Using
+                                                               End Using
+                                                           Catch ex As Exception When Not ct.IsCancellationRequested
+                                                               Log.Write("QUIC to " & ep.ToString() & " failed", ex)
+                                                           End Try
+                                                       Next
+                                                   Catch ex As Exception
+                                                       If Not ct.IsCancellationRequested Then Log.Write("UDP path failed", ex)
+                                                   End Try
+                                               End Function)
+
+                Dim done As Task = Await Task.WhenAny(winner.Task, Task.Delay(Timeout.Infinite, ct).ContinueWith(Sub(t) Return))
+                If reply.Task.IsCompletedSuccessfully Then res.HostAnswered = True
+                If winner.Task.IsCompletedSuccessfully Then
+                    res.Link = winner.Task.Result.Link
+                    res.Via = winner.Task.Result.Via
+                End If
+                cts.Cancel()
+                winner.TrySetCanceled()
+                Try
+                    listener4?.Stop()
+                    listener6?.Stop()
+                    udp?.Dispose()
+                Catch
+                End Try
+                If res.Link Is Nothing Then
+                    If res.Upnp IsNot Nothing Then Await upnp.UnmapAsync()
+                    res.Upnp = Nothing
+                    outerCt.ThrowIfCancellationRequested()
+                ElseIf Not res.Via.Contains("connected back") AndAlso res.Upnp IsNot Nothing Then
+                    ' the port on our router wasn't needed
+                    Await upnp.UnmapAsync()
+                    res.Upnp = Nothing
+                End If
+                Return res
             End Using
-            Dim mine As New List(Of String)
-            Dim pub As IPEndPoint = Await NetUtil.StunPublicAddressAsync(ct)
-            If pub IsNot Nothing Then mine.Add(NetUtil.FormatEndpoint(New IPEndPoint(pub.Address, localPort)))
-            For Each a As IPAddress In NetUtil.LocalAddresses()
-                mine.Add(NetUtil.FormatEndpoint(New IPEndPoint(a, localPort)))
-            Next
-            Dim joinId As String = Convert.ToHexString(RandomNumberGenerator.GetBytes(8))
-            Dim j As New JsonObject()
-            j("k") = "join" : j("j") = joinId
-            Dim arr As New JsonArray()
-            For Each s As String In mine
-                arr.Add(s)
-            Next
-            j("c") = arr
-            Try
-                Await signal.PublishAsync(j, ct)
-            Catch ex As Exception
-                Log.Write("Could not ask the host to punch", ex)
-                Return Nothing
-            End Try
-            ' IPv6 is not punched from a fixed port (no NAT there); only IPv4 targets
-            Dim targets As List(Of IPEndPoint) = hostCandidates.Where(Function(e) e.AddressFamily = AddressFamily.InterNetwork).ToList()
-            Return Await NetUtil.PunchAsync(targets, localPort, 20000, ct)
         End Function
 
         Private Async Function StartAsync(ct As CancellationToken) As Task
@@ -302,6 +506,7 @@ Namespace MovieRoom
         Private Sub OnClosed(peer As PeerConnection, reason As String)
             _welcome?.TrySetResult(False)
             If Interlocked.Exchange(_closed, 1) <> 0 Then Return
+            ReleaseRouter()
             _cts.Cancel()
             _proxy?.Dispose()
             OnDisconnected(If(_byeReason, "Lost the connection to the host (" & reason & ")."))

@@ -143,36 +143,76 @@ Namespace MovieRoom
 
         ''' <summary>This network's public IPv4 address as seen by a STUN server (Nothing when none answered).</summary>
         Public Async Function StunPublicAddressAsync(ct As CancellationToken) As Task(Of IPEndPoint)
+            Using udp As New UdpClient(AddressFamily.InterNetwork)
+                Return Await StunAsync(udp, ct)
+            End Using
+        End Function
+
+        ''' <summary>
+        ''' The public address and port of this UDP socket (what the router turned it into). For UDP hole punching the
+        ''' exact port matters, so the socket that asks is the socket that is used afterwards.
+        ''' </summary>
+        Public Async Function StunAsync(udp As UdpClient, ct As CancellationToken) As Task(Of IPEndPoint)
             For Each server As String In StunServers
                 Try
                     Dim parts As String() = server.Split(":"c)
                     Dim addrs As IPAddress() = Await Dns.GetHostAddressesAsync(parts(0), AddressFamily.InterNetwork, ct)
                     If addrs.Length = 0 Then Continue For
-                    Using udp As New UdpClient(AddressFamily.InterNetwork)
-                        Dim tx As Byte() = RandomNumberGenerator.GetBytes(12)
-                        Dim req As Byte() = BuildStunRequest(tx)
-                        Dim target As New IPEndPoint(addrs(0), Integer.Parse(parts(1)))
-                        For attempt As Integer = 1 To 3
-                            Await udp.SendAsync(req, target, ct)
-                            Using t As New CancellationTokenSource(800)
-                                Using linked = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
-                                    Try
+                    Dim tx As Byte() = RandomNumberGenerator.GetBytes(12)
+                    Dim req As Byte() = BuildStunRequest(tx)
+                    Dim target As New IPEndPoint(addrs(0), Integer.Parse(parts(1)))
+                    For attempt As Integer = 1 To 3
+                        Await udp.SendAsync(req, target, ct)
+                        Using t As New CancellationTokenSource(800)
+                            Using linked = CancellationTokenSource.CreateLinkedTokenSource(ct, t.Token)
+                                Try
+                                    While True
                                         Dim r As UdpReceiveResult = Await udp.ReceiveAsync(linked.Token)
                                         Dim ep As IPEndPoint = ParseStunResponse(r.Buffer, tx)
-                                        If ep IsNot Nothing Then Return ep
-                                    Catch ex As OperationCanceledException When Not ct.IsCancellationRequested
-                                    End Try
-                                End Using
+                                        If ep IsNot Nothing Then Return ep       ' other packets (a peer's punches) are skipped
+                                    End While
+                                Catch ex As OperationCanceledException When Not ct.IsCancellationRequested
+                                End Try
                             End Using
-                        Next
-                    End Using
+                        End Using
+                    Next
                 Catch ex As OperationCanceledException When ct.IsCancellationRequested
                     Throw
+                Catch ex As SocketException When ex.SocketErrorCode = SocketError.ConnectionReset
+                    ' Windows reports an ICMP "port unreachable" from an earlier packet this way: try the next server
                 Catch ex As Exception
                     Log.Write("STUN " & server & " failed", ex)
                 End Try
             Next
             Return Nothing
+        End Function
+
+        ''' <summary>A UDP socket on a free port that doesn't stop working when a peer's port is closed (Windows ICMP reset).</summary>
+        Public Function NewUdp() As UdpClient
+            Dim u As New UdpClient(New IPEndPoint(IPAddress.Any, 0))
+            Try
+                Const SIO_UDP_CONNRESET As Integer = -1744830452
+                u.Client.IOControl(SIO_UDP_CONNRESET, {0, 0, 0, 0}, Nothing)
+            Catch
+                ' not on Windows
+            End Try
+            Return u
+        End Function
+
+        Public ReadOnly PunchPayload As Byte() = System.Text.Encoding.ASCII.GetBytes("MOVIEROOM-PUNCH")
+
+        ''' <summary>Sends a few small packets to each target, so this side's router expects packets from them.</summary>
+        Public Async Function SendPunchesAsync(udp As UdpClient, targets As IEnumerable(Of IPEndPoint), count As Integer, gapMs As Integer, ct As CancellationToken) As Task
+            Dim list As List(Of IPEndPoint) = targets.Where(Function(e) e.AddressFamily = AddressFamily.InterNetwork).Distinct().ToList()
+            For i As Integer = 1 To count
+                For Each ep As IPEndPoint In list
+                    Try
+                        Await udp.SendAsync(PunchPayload, ep, ct)
+                    Catch ex As SocketException
+                    End Try
+                Next
+                Await Task.Delay(gapMs, ct)
+            Next
         End Function
 
         ' ---------- connecting ----------

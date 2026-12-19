@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Joining works through many more routers: when the normal connection is blocked, MovieRoom now also connects over UDP through both routers (QUIC, Windows 11), tries IPv6, and lets the host connect back to the guest (the guest's router is asked to open a port too). Before, only TCP was tried, which many routers block.
+- The Join window lists available rooms: rooms on your local network appear by themselves, rooms you joined before show up while they are still open, and rooms whose host chose to list them publicly.
+- New in "Host a room": a room name, "Show the room to people on my network" and "Show the room in the public list".
+- A clearer message when joining fails: whether the host's app answered at all, and what helps.
+- When the host closes a room, it disappears from the lists right away.
+
 ## 1.0.0
 
 - First version: watch a movie together with friends, in sync.
