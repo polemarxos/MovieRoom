@@ -25,6 +25,7 @@ Watch movies together with friends, each on their own Windows PC, in perfect syn
 ![Joining: the rooms list](docs/screenshots/3-join.png)
 ![Hosting a room](docs/screenshots/4-host.png)
 ![Each viewer's own subtitle style](docs/screenshots/5-subtitles.png)
+![Full screen](docs/screenshots/6-fullscreen.png)
 
 ## Download
 
