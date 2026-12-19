@@ -489,11 +489,11 @@ Namespace MovieRoom
         Public Shared Function AvatarColor(name As String) As Color
             Dim palette As Color() = {Color.FromArgb(37, 99, 235), Color.FromArgb(124, 58, 237), Color.FromArgb(219, 39, 119), Color.FromArgb(234, 88, 12),
                                       Color.FromArgb(5, 150, 105), Color.FromArgb(8, 145, 178), Color.FromArgb(202, 138, 4), Color.FromArgb(220, 38, 38)}
-            Dim h As Integer = 0
+            Dim h As Long = 0
             For Each c As Char In If(name, "")
-                h = (h * 31 + AscW(c)) And &H7FFFFFFF
+                h = (h * 31 + AscW(c)) And &H7FFFFFFFL       ' Long: Integer would overflow for names of 7+ letters
             Next
-            Return palette(h Mod palette.Length)
+            Return palette(CInt(h Mod palette.Length))
         End Function
     End Class
 

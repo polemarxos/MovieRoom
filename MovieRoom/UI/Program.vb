@@ -18,7 +18,7 @@ Namespace MovieRoom
             Application.EnableVisualStyles()
             Application.SetCompatibleTextRenderingDefault(False)
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException)
-            AddHandler Application.ThreadException, Sub(s, e) ShowCrash(e.Exception)
+            AddHandler Application.ThreadException, AddressOf OnThreadException
             AddHandler AppDomain.CurrentDomain.UnhandledException, Sub(s, e) Log.Write("Unhandled", TryCast(e.ExceptionObject, Exception))
             AddHandler TaskScheduler.UnobservedTaskException, Sub(s, e)
                                                                   Log.Write("Unobserved task error", e.Exception)
@@ -27,6 +27,12 @@ Namespace MovieRoom
 
             Dim shotIndex As Integer = Array.IndexOf(args, "--screenshots")
             If shotIndex >= 0 AndAlso shotIndex + 1 < args.Length Then
+                ' no message boxes in the GUI check: an error ends the run with exit code 3
+                RemoveHandler Application.ThreadException, AddressOf OnThreadException
+                AddHandler Application.ThreadException, Sub(s, e)
+                                                            Log.Write("Screenshot run failed: " & e.Exception.ToString())
+                                                            Environment.Exit(3)
+                                                        End Sub
                 Screenshots.Run(args(shotIndex + 1))
                 Return
             End If
@@ -43,6 +49,10 @@ Namespace MovieRoom
                     Application.Run(f)
                 End Using
             End While
+        End Sub
+
+        Private Sub OnThreadException(sender As Object, e As System.Threading.ThreadExceptionEventArgs)
+            ShowCrash(e.Exception)
         End Sub
 
         Private _crashShown As Boolean
