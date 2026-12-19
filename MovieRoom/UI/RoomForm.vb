@@ -595,7 +595,7 @@ Namespace MovieRoom
             Dim pb As Playback = _room.CurrentPlayback()
             Dim item As PlaylistItem = _room.CurrentItem()
             Dim st As RoomState = Nothing
-            If _ticks Mod 5 = 0 OrElse item Is Nothing Then st = _room.State()
+            If _ticks Mod 5 = 0 OrElse item Is Nothing OrElse _lastBannerState Is Nothing Then st = _room.State()
 
             ' 1. load the room's current movie
             If _player IsNot Nothing AndAlso _player.IsRunning Then
