@@ -47,7 +47,7 @@ When you host a room for the first time, Windows asks whether MovieRoom may use 
 | Space / click on the video | Play / pause (for everyone) |
 | ← / → | Back / forward 10 seconds |
 | ↑ / ↓, mouse wheel | Volume |
-| F, double-click | Full screen |
+| F, double-click | Full screen (move the mouse to the bottom to see the controls) |
 | M | Mute |
 | Enter | Chat |
 | V (hold) | Talk (can be changed in Settings) |

@@ -81,8 +81,6 @@ Namespace MovieRoom
         Private _fullscreen As Boolean
         Private _prevBounds As Rectangle
         Private _prevState As FormWindowState
-        Private _lastMouse As Point
-        Private _lastMouseMoveMs As Long
         Private _leaving As Boolean
         Private _pttHeld As Boolean
         Private _micHeld As Boolean
@@ -631,7 +629,6 @@ Namespace MovieRoom
                 If _guest IsNot Nothing Then _netLabel.Text = "Connected · " & _guest.PingMs & " ms"
                 _members.Invalidate()
             End If
-            If _fullscreen Then AutoHideControls()
         End Sub
 
         Private _lastBannerState As RoomState
@@ -910,7 +907,11 @@ Namespace MovieRoom
                                                _tips.SetToolTip(_micButton, "Hold to talk (or hold " & PttLabel() & ")")
                                            End Sub
             menu.Items.Add(settingsItem)
-            AddHandler menu.Closed, Sub(s, e) BeginInvoke(Sub() menu.Dispose())
+            _menuOpen = True
+            AddHandler menu.Closed, Sub(s, e)
+                                        _menuOpen = False
+                                        BeginInvoke(Sub() menu.Dispose())
+                                    End Sub
             menu.Show(_ccButton, New Point(_ccButton.Width - menu.PreferredSize.Width, -menu.PreferredSize.Height))
         End Sub
 
@@ -1070,6 +1071,7 @@ Namespace MovieRoom
 
         ''' <summary>The talk key works while MovieRoom is the active window, also when the video has the focus.</summary>
         Private Sub PollPushToTalk()
+            If _fullscreen Then AutoHideControls()
             Dim down As Boolean = False
             If GetForegroundWindow() = Handle AndAlso Not (TypeOf ActiveControl Is TextBoxBase AndAlso ActiveControl.Focused) Then
                 down = (GetAsyncKeyState(CInt(PttKeyCode())) And &H8000S) <> 0
@@ -1117,7 +1119,10 @@ Namespace MovieRoom
                 WindowState = FormWindowState.Normal
                 Bounds = Screen.FromControl(Me).Bounds
                 _fullButton.Glyph = Theme.IcoExitFull
-                _lastMouseMoveMs = Room.LocalMs()
+                ' the bar floats over the picture and stays hidden until the mouse goes to the bottom
+                _bar.Visible = False
+                _bar.Dock = DockStyle.None
+                _barLeftMs = -1
             Else
                 _fullscreen = False
                 FormBorderStyle = FormBorderStyle.Sizable
@@ -1126,6 +1131,7 @@ Namespace MovieRoom
                 _top.Visible = True
                 _side.Visible = _settings.SidePanelVisible
                 _sideSplit.Visible = _side.Visible
+                _bar.Dock = DockStyle.Bottom
                 _bar.Visible = True
                 _fullButton.Glyph = Theme.IcoFullScreen
             End If
@@ -1133,18 +1139,33 @@ Namespace MovieRoom
             FollowOverlay()
         End Sub
 
+        Private _barLeftMs As Long = -1
+        Private _menuOpen As Boolean
+
+        ''' <summary>
+        ''' Full screen: the control bar shows while the mouse is at the bottom of the screen (or on the bar, or a menu
+        ''' from it is open) and hides shortly after it leaves. It floats over the picture, so the video doesn't jump.
+        ''' </summary>
         Private Sub AutoHideControls()
             Dim p As Point = Cursor.Position
+            Dim area As Rectangle = _main.RectangleToScreen(_main.ClientRectangle)
+            Dim zoneTop As Integer = area.Bottom - _bar.Height - Theme.Px(Me, 24)
+            Dim inZone As Boolean = area.Contains(p) AndAlso p.Y >= zoneTop
+            Dim keep As Boolean = inZone OrElse _seek.IsDragging OrElse _menuOpen OrElse _volume.Capture OrElse _micHeld
             Dim now As Long = Room.LocalMs()
-            If p <> _lastMouse Then
-                _lastMouse = p
-                _lastMouseMoveMs = now
-            End If
-            Dim overBar As Boolean = _bar.Visible AndAlso _bar.RectangleToScreen(_bar.ClientRectangle).Contains(p)
-            Dim show As Boolean = overBar OrElse now - _lastMouseMoveMs < 2500
-            If _bar.Visible <> show Then
-                _bar.Visible = show
-                FollowOverlay()
+            If keep Then
+                _barLeftMs = -1
+                If Not _bar.Visible Then
+                    _bar.Bounds = New Rectangle(0, _main.ClientSize.Height - _bar.Height, _main.ClientSize.Width, _bar.Height)
+                    _bar.Visible = True
+                    _bar.BringToFront()
+                End If
+            ElseIf _bar.Visible Then
+                If _barLeftMs < 0 Then _barLeftMs = now
+                If now - _barLeftMs > 700 Then
+                    _bar.Visible = False
+                    _barLeftMs = -1
+                End If
             End If
         End Sub
 
@@ -1260,6 +1281,14 @@ Namespace MovieRoom
             _ccButton.Active = True
         End Sub
 
+        ''' <summary>Screenshot helper: full screen with the control bar showing (as when the mouse is at the bottom).</summary>
+        Public Sub ShowFullscreenForScreenshot()
+            If Not _fullscreen Then ToggleFullscreen()
+            _bar.Bounds = New Rectangle(0, _main.ClientSize.Height - _bar.Height, _main.ClientSize.Width, _bar.Height)
+            _bar.Visible = True
+            _bar.BringToFront()
+        End Sub
+
         ''' <summary>Screenshot helper: one pass of the sync loop (updates the banner and the controls).</summary>
         Public Sub RefreshNow()
             OnTick()
@@ -1269,6 +1298,7 @@ Namespace MovieRoom
             ' the picture is of the whole window (title bar included), so measure from the window's corner
             Dim r As Rectangle = _video.RectangleToScreen(_video.ClientRectangle)
             Dim area As New Rectangle(r.X - Left, r.Y - Top, r.Width, r.Height)
+            If _fullscreen AndAlso _bar.Visible Then area.Height -= _bar.Height       ' the bar floats over the picture
             Using g As Graphics = Graphics.FromImage(bmp)
                 ' a stand-in for the movie picture
                 Using b As New LinearGradientBrush(area, Color.FromArgb(28, 44, 70), Color.FromArgb(8, 10, 16), LinearGradientMode.Vertical)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Full screen: the control bar is hidden and shows only when you move the mouse to the bottom of the screen; it hides again when the mouse leaves. It now floats over the picture, so the video no longer jumps when it appears.
+
 ## 1.2.0
 
 - The path through both routers over UDP now works on every Windows (it needed Windows 11 before, and on many PCs it never ran). It also uses the very connection the routers opened, which gets through more routers.

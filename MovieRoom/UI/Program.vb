@@ -177,6 +177,9 @@ Namespace MovieRoom
                 host.CancelReadyCheck()
                 SelectTab(f, 1)
                 Save(f, folder, "10-room-chat", Sub(b) f.RenderOverlayInto(b))
+                f.ShowFullscreenForScreenshot()
+                Pump(600)
+                Save(f, folder, "12-fullscreen", Sub(b) f.RenderOverlayInto(b))
                 f.Close()
             End Using
             Using f As New RoomForm(g1) With {.DemoMode = True, .Size = New Size(1280, 760)}
