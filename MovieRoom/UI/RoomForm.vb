@@ -351,7 +351,6 @@ Namespace MovieRoom
 
         Protected Overrides Async Sub OnShown(e As EventArgs)
             MyBase.OnShown(e)
-            _overlay.Show(Me)
             FollowOverlay()
             If _host IsNot Nothing Then
                 _tabs.SelectedIndex = 2
@@ -1142,8 +1141,9 @@ Namespace MovieRoom
                 If _overlay.Visible Then _overlay.Hide()
                 Return
             End If
-            If Not _overlay.Visible AndAlso Visible Then _overlay.Show(Me)
+            ' size it first, so it never flashes at the wrong place
             _overlay.FollowBounds(_video.RectangleToScreen(_video.ClientRectangle))
+            If Not _overlay.Visible AndAlso Visible Then _overlay.Show(Me)
         End Sub
 
         Protected Overrides Sub OnMove(e As EventArgs)

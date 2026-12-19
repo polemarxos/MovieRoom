@@ -101,7 +101,7 @@ Namespace MovieRoom
                 extra?.Invoke(bmp)
                 bmp.Save(Path.Combine(folder, name & ".png"), ImageFormat.Png)
             End Using
-            Console.WriteLine("saved " & name)
+            Log.Write("Screenshot saved: " & name)
         End Sub
 
         Public Sub Run(folder As String)
@@ -138,12 +138,13 @@ Namespace MovieRoom
                 files.Add(p)
             Next
             Dim host As New HostRoom(s.Name, New HostOptions With {.LocalOnly = True, .Port = 0})
-            host.StartAsync().Wait()
+            Task.Run(Function() host.StartAsync()).Wait()     ' not on the UI thread: its awaits would wait for this very thread
             host.AddFiles(files)
             Dim it As List(Of PlaylistItem) = host.State().Playlist
             host.SetDuration(it(0).Id, 6534) : host.SetDuration(it(1).Id, 5420) : host.SetDuration(it(2).Id, 2710)
-            Dim g1 As GuestRoom = GuestRoom.JoinAsync("Maria", New JoinOptions With {.CodeOrInvite = host.InviteText()}, Nothing, CancellationToken.None).Result
-            Dim g2 As GuestRoom = GuestRoom.JoinAsync("Nikos", New JoinOptions With {.CodeOrInvite = host.InviteText()}, Nothing, CancellationToken.None).Result
+            Dim invite As String = host.InviteText()
+            Dim g1 As GuestRoom = Task.Run(Function() GuestRoom.JoinAsync("Maria", New JoinOptions With {.CodeOrInvite = invite}, Nothing, CancellationToken.None)).Result
+            Dim g2 As GuestRoom = Task.Run(Function() GuestRoom.JoinAsync("Nikos", New JoinOptions With {.CodeOrInvite = invite}, Nothing, CancellationToken.None)).Result
             Thread.Sleep(500)
             g2.ReportBuffering(True)
 

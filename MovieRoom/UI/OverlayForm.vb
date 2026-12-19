@@ -110,7 +110,7 @@ Namespace MovieRoom
         Public Sub FollowBounds(screenRect As Rectangle)
             If Bounds <> screenRect AndAlso screenRect.Width > 0 AndAlso screenRect.Height > 0 Then
                 Bounds = screenRect
-                Render()
+                If IsHandleCreated Then Render()
             End If
         End Sub
 

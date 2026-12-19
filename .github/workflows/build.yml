@@ -69,17 +69,20 @@ jobs:
         run: |
           $out = Join-Path $pwd "screenshots"
           $p = Start-Process -FilePath publish\MovieRoom.exe -ArgumentList "--screenshots", "`"$out`"" -PassThru
-          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "The screenshot run did not finish" }
-          if ($p.ExitCode -ne 0) { throw "The screenshot run failed ($($p.ExitCode))" }
-          Get-ChildItem $out | Format-Table Name, Length
-          if ((Get-ChildItem $out -Filter *.png).Count -lt 11) { throw "Some screenshots are missing" }
+          $finished = $p.WaitForExit(180000)
+          if (-not $finished) { $p.Kill() }
           $log = Join-Path $env:APPDATA "MovieRoom\log.txt"
-          if (Test-Path $log) { Get-Content $log }
+          if (Test-Path $log) { Copy-Item $log $out; Get-Content $log }
+          if (Test-Path $out) { Get-ChildItem $out | Format-Table Name, Length }
+          if (-not $finished) { throw "The screenshot run did not finish" }
+          if ($p.ExitCode -ne 0) { throw "The screenshot run failed ($($p.ExitCode))" }
+          if ((Get-ChildItem $out -Filter *.png).Count -lt 11) { throw "Some screenshots are missing" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: screenshots
-          path: screenshots/*.png
+          path: screenshots/*
 
       # the in-app updater only installs a download whose SHA-256 matches this file
       - name: Checksums
