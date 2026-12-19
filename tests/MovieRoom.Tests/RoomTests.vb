@@ -182,3 +182,50 @@ Public Class RoomTests
         End Using
     End Function
 End Class
+
+Public Class RoomRuleTests
+    <Fact>
+    Public Async Function PlayDuringReadyCheckEndsItForEveryone() As Task
+        Dim tmp As String = IO.Path.GetTempFileName()
+        Try
+            Using host As New HostRoom("Host", New HostOptions With {.LocalOnly = True, .Port = 0})
+                Await host.StartAsync()
+                host.AddFiles({tmp})
+                Using guest As GuestRoom = Await GuestRoom.JoinAsync("Ana", New JoinOptions With {.CodeOrInvite = host.InviteText()}, Nothing, Threading.CancellationToken.None)
+                    host.StartReadyCheck()
+                    Dim until As DateTime = DateTime.UtcNow.AddSeconds(5)
+                    While Not guest.State().ReadyCheck AndAlso DateTime.UtcNow < until
+                        Await Task.Delay(20)
+                    End While
+                    Assert.True(guest.State().ReadyCheck)
+                    host.Command("play")
+                    until = DateTime.UtcNow.AddSeconds(5)
+                    While guest.State().ReadyCheck AndAlso DateTime.UtcNow < until
+                        Await Task.Delay(20)
+                    End While
+                    Assert.False(guest.State().ReadyCheck)
+                    Assert.True(guest.CurrentPlayback().Playing)
+                End Using
+            End Using
+        Finally
+            IO.File.Delete(tmp)
+        End Try
+    End Function
+
+    <Fact>
+    Public Async Function KickedGuestIsToldWhy() As Task
+        Using host As New HostRoom("Host", New HostOptions With {.LocalOnly = True, .Port = 0})
+            Await host.StartAsync()
+            Using guest As GuestRoom = Await GuestRoom.JoinAsync("Bob", New JoinOptions With {.CodeOrInvite = host.InviteText()}, Nothing, Threading.CancellationToken.None)
+                Dim reason As String = Nothing
+                AddHandler guest.Disconnected, Sub(r) reason = r
+                host.Kick(guest.MyId)
+                Dim until As DateTime = DateTime.UtcNow.AddSeconds(5)
+                While reason Is Nothing AndAlso DateTime.UtcNow < until
+                    Await Task.Delay(20)
+                End While
+                Assert.Contains("removed", reason)
+            End Using
+        End Using
+    End Function
+End Class

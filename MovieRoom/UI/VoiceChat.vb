@@ -21,6 +21,7 @@ Namespace MovieRoom
         Private ReadOnly _voices As New Dictionary(Of Integer, BufferedWaveProvider)
         Private ReadOnly _gate As New Object()
         Private _talking As Boolean
+        Private _outputFailed As Boolean
         Public Property Volume As Single = 1.0F
 
         Public Event TalkingChanged(talking As Boolean)
@@ -47,7 +48,7 @@ Namespace MovieRoom
         End Function
 
         Private Sub EnsureOutput()
-            If _out IsNot Nothing Then Return
+            If _out IsNot Nothing OrElse _outputFailed Then Return
             Try
                 _out = New WaveOutEvent() With {.DesiredLatency = 120}
                 _out.Init(_mixer)
@@ -55,6 +56,7 @@ Namespace MovieRoom
             Catch ex As Exception
                 Log.Write("Voice output failed", ex)
                 _out = Nothing
+                _outputFailed = True         ' no speakers: don't try again for every voice packet
             End Try
         End Sub
 
@@ -111,6 +113,7 @@ Namespace MovieRoom
         ''' <summary>Voice from another member (μ-law bytes).</summary>
         Public Sub Receive(memberId As Integer, data As Byte())
             EnsureOutput()
+            If _out Is Nothing Then Return
             Dim buf As BufferedWaveProvider = Nothing
             SyncLock _gate
                 If Not _voices.TryGetValue(memberId, buf) Then

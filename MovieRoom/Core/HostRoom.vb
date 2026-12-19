@@ -435,6 +435,7 @@ Namespace MovieRoom
                 Return
             End If
             Dim text As String = Nothing
+            Dim readyCheckEnded As Boolean = False
             SyncLock Gate
                 If _pb.ItemId < 0 Then Return
                 Dim now As Long = HostNowMs()
@@ -446,7 +447,8 @@ Namespace MovieRoom
                         If _pb.Playing Then Return
                         CancelCountdown()
                         If _state.ReadyCheck Then
-                            _state.ReadyCheck = False
+                            _state.ReadyCheck = False     ' pressing play skips the ready check
+                            readyCheckEnded = True
                         End If
                         _pb.Position = cur : _pb.HostMs = now : _pb.Playing = True : _pb.Reason = ""
                         text = name & " pressed play at " & SyncMath.FormatTime(cur)
@@ -463,6 +465,7 @@ Namespace MovieRoom
                         Return
                 End Select
             End SyncLock
+            If readyCheckEnded Then BroadcastRoom()
             BroadcastPlayback()
             If text IsNot Nothing Then Activity(text)
             CheckBuffering()
@@ -895,7 +898,8 @@ Namespace MovieRoom
                      End Function)
             If _upnp IsNot Nothing Then
                 Try
-                    _upnp.UnmapAsync().Wait(3000)
+                    ' on a worker thread: waiting here for code that wants this (UI) thread back would hang
+                    Task.Run(Function() _upnp.UnmapAsync()).Wait(3000)
                 Catch
                 End Try
             End If
