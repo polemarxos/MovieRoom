@@ -172,6 +172,7 @@ Namespace MovieRoom
                 Pump(400)
                 host.SetReady(True)
                 Pump(400)
+                f.RefreshNow()
                 Save(f, folder, "09-room-ready-check", Sub(b) f.RenderOverlayInto(b))
                 host.CancelReadyCheck()
                 SelectTab(f, 1)

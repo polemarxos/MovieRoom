@@ -525,39 +525,43 @@ Namespace MovieRoom
 
         ' ================================================================ chat log
 
-        Private Sub AppendChat(name As String, text As String, isMe As Boolean)
+        ''' <summary>Adds text at the end with its own font and colour (the caret is moved to the end before each part).</summary>
+        Private Sub AppendPart(text As String, font As Font, color As Color)
             Dim rtb As RichTextBox = _chatLog
             rtb.SelectionStart = rtb.TextLength
             rtb.SelectionLength = 0
-            If rtb.TextLength > 0 Then rtb.AppendText(Environment.NewLine)
-            rtb.SelectionFont = Theme.UiBold
-            rtb.SelectionColor = If(isMe, Theme.Muted, Theme.Blend(MemberList.AvatarColor(name), Color.White, 0.35))
-            rtb.AppendText(name & "  ")
-            rtb.SelectionFont = Theme.SmallFont
-            rtb.SelectionColor = Theme.Muted
-            rtb.AppendText(DateTime.Now.ToString("HH:mm") & Environment.NewLine)
-            rtb.SelectionFont = Theme.UiFont
-            rtb.SelectionColor = Theme.Text
+            rtb.SelectionFont = font
+            rtb.SelectionColor = color
             rtb.AppendText(text)
-            rtb.ScrollToCaret()
+        End Sub
+
+        Private ReadOnly _italicSmall As New Font(Theme.SmallFont, FontStyle.Italic)
+
+        Private Sub AppendChat(name As String, text As String, isMe As Boolean)
+            If _chatLog.TextLength > 0 Then AppendPart(Environment.NewLine, Theme.SmallFont, Theme.Muted)
+            AppendPart(name & "  ", Theme.UiBold, If(isMe, Theme.Muted, Theme.Blend(MemberList.AvatarColor(name), Color.White, 0.35)))
+            AppendPart(DateTime.Now.ToString("HH:mm") & Environment.NewLine, Theme.SmallFont, Theme.Muted)
+            AppendPart(text, Theme.UiFont, Theme.Text)
+            TrimChat()
+            _chatLog.ScrollToCaret()
         End Sub
 
         Private Sub AppendSystem(text As String)
+            If _chatLog.TextLength > 0 Then AppendPart(Environment.NewLine, Theme.SmallFont, Theme.Muted)
+            AppendPart("· " & text, _italicSmall, Theme.Muted)
+            TrimChat()
+            _chatLog.ScrollToCaret()
+        End Sub
+
+        ''' <summary>Keeps the log from growing forever.</summary>
+        Private Sub TrimChat()
             Dim rtb As RichTextBox = _chatLog
-            rtb.SelectionStart = rtb.TextLength
-            If rtb.TextLength > 0 Then rtb.AppendText(Environment.NewLine)
-            rtb.SelectionFont = New Font(Theme.SmallFont, FontStyle.Italic)
-            rtb.SelectionColor = Theme.Muted
-            rtb.AppendText("· " & text)
-            rtb.ScrollToCaret()
-            ' keep the log from growing forever
-            If rtb.Lines.Length > 600 Then
-                rtb.SelectionStart = 0
-                rtb.SelectionLength = rtb.GetFirstCharIndexFromLine(200)
-                rtb.ReadOnly = False
-                rtb.SelectedText = ""
-                rtb.ReadOnly = True
-            End If
+            If rtb.Lines.Length <= 800 Then Return
+            rtb.ReadOnly = False
+            rtb.SelectionStart = 0
+            rtb.SelectionLength = rtb.GetFirstCharIndexFromLine(300)
+            rtb.SelectedText = ""
+            rtb.ReadOnly = True
         End Sub
 
         Private Sub SendChat()
@@ -1253,6 +1257,11 @@ Namespace MovieRoom
             _timeLabel.Text = "1:02:14 / 1:48:54"
             _playButton.Glyph = Theme.IcoPause
             _ccButton.Active = True
+        End Sub
+
+        ''' <summary>Screenshot helper: one pass of the sync loop (updates the banner and the controls).</summary>
+        Public Sub RefreshNow()
+            OnTick()
         End Sub
 
         Public Sub RenderOverlayInto(bmp As Bitmap)
