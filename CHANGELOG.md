@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4
+
+- New installer, `MovieRoom-Setup-1.3.4.exe`: puts MovieRoom in its own folder (only for you, no administrator needed for the install), with a Start menu entry and an uninstaller. The zip is still there; both update themselves.
+
 ## 1.3.3
 
 - Fixed: through both routers over UDP (for example to a phone on mobile data) the movie could arrive at only a few KB/s, so the friend's player stopped. A lost packet no longer slows the connection to a crawl: on a line like mobile data the movie now arrives about 20 times faster, while chat and syncing stay quick.

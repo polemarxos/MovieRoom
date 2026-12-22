@@ -32,7 +32,7 @@ Watch movies together with friends, each on their own Windows PC, in perfect syn
 
 ## Download
 
-Get `MovieRoom-win-x64.zip` from the [Releases](https://github.com/polemarxos/MovieRoom/releases) page, unzip it to a folder you can write to (for example Documents) and run `MovieRoom.exe`. No .NET installation is needed. MovieRoom updates itself.
+Get `MovieRoom-Setup-x.y.z.exe` (installer: own folder, Start menu entry, uninstall from Windows Settings) or `MovieRoom-win-x64.zip` (portable: unzip it into a folder of its own). The zip: from the [Releases](https://github.com/polemarxos/MovieRoom/releases) page, unzip it to a folder you can write to (for example Documents) and run `MovieRoom.exe`. No .NET installation is needed. MovieRoom updates itself.
 
 On first use MovieRoom downloads the free [mpv](https://mpv.io) player (about 35 MB) from GitHub into a `tools` folder next to `MovieRoom.exe`.
 
